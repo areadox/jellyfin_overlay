@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Jellyfin Stream Music – Player</title>
+<style>
+  html, body { margin: 0; background: transparent; font-family: system-ui, sans-serif; color: #ddd; }
+  #hint { display: none; position: fixed; inset: 0; background: #0b0b12; align-items: center; justify-content: center;
+          flex-direction: column; gap: 12px; text-align: center; padding: 20px; }
+  #hint button { font-size: 18px; padding: 12px 24px; border: 0; border-radius: 10px; background: #9146ff; color: #fff; cursor: pointer; }
+  #info { position: fixed; bottom: 6px; left: 8px; font-size: 12px; opacity: .6; }
+</style>
+</head>
+<body>
+<audio id="a" preload="auto"></audio>
+<div id="hint">
+  <div>Der Browser blockiert automatisches Abspielen.</div>
+  <button id="unlock">▶ Audio aktivieren</button>
+  <div style="opacity:.6;font-size:13px">In OBS (Browserquelle) passiert das nicht.</div>
+</div>
+<div id="info"></div>
+<script>
+// Diese Seite spielt die Musik. In OBS als Browserquelle einbinden und
+// „Audio über OBS steuern“ aktivieren – dann erscheint sie als eigene Quelle im Audiomixer.
+const a = document.getElementById('a');
+const hint = document.getElementById('hint');
+const info = document.getElementById('info');
+let st = null, loadSeq = -1, seekSeq = -1, pendingResume = null, lastSent = 0;
+
+function post(body) {
+  return fetch('/api/player', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+}
+async function tryPlay() {
+  try { await a.play(); hint.style.display = 'none'; }
+  catch (e) { if (e.name === 'NotAllowedError') hint.style.display = 'flex'; }
+}
+document.getElementById('unlock').onclick = () => { hint.style.display = 'none'; if (st && st.playing) tryPlay(); };
+
+function apply(s) {
+  st = s;
+  a.volume = Math.max(0, Math.min(1, s.volume));
+  if (!s.current) {
+    if (loadSeq !== s.load_seq) { a.pause(); a.removeAttribute('src'); a.load(); }
+    loadSeq = s.load_seq; seekSeq = s.seek_seq;
+    info.textContent = '';
+    return;
+  }
+  if (s.load_seq !== loadSeq) {
+    const firstLoad = loadSeq === -1;
+    loadSeq = s.load_seq; seekSeq = s.seek_seq;
+    // Nach Neuladen der Seite mitten im Titel an der letzten Position weitermachen
+    pendingResume = firstLoad && s.position > 2 ? s.position : null;
+    a.src = '/stream/' + encodeURIComponent(s.current.id);
+    info.textContent = s.current.artist + ' – ' + s.current.title;
+  }
+  if (s.seek_seq !== seekSeq) {
+    seekSeq = s.seek_seq;
+    try { a.currentTime = s.seek_to; } catch (e) {}
+  }
+  if (s.playing && a.paused) tryPlay();
+  else if (!s.playing && !a.paused) a.pause();
+}
+
+a.addEventListener('loadedmetadata', () => {
+  if (pendingResume != null) { try { a.currentTime = pendingResume; } catch (e) {} pendingResume = null; }
+});
+a.addEventListener('timeupdate', () => {
+  const now = Date.now();
+  if (now - lastSent < 1000 || !st) return;
+  lastSent = now;
+  post({ event: 'progress', load_seq: loadSeq, position: a.currentTime, duration: isFinite(a.duration) ? a.duration : null });
+});
+a.addEventListener('ended', () => post({ event: 'ended', load_seq: loadSeq }));
+a.addEventListener('error', () => {
+  if (!a.getAttribute('src')) return;
+  console.warn('Audiofehler', a.error);
+  setTimeout(() => post({ event: 'error', load_seq: loadSeq }), 800);
+});
+
+function connect() {
+  const es = new EventSource('/events');
+  es.addEventListener('state', e => apply(JSON.parse(e.data)));
+  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+}
+connect();
+</script>
+</body>
+</html>

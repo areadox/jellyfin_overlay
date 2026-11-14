@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Jellyfin Stream Music – Overlay</title>
+<!--
+  OBS-Browserquelle, z. B. Breite 620, Höhe 180.
+  URL-Parameter (alle optional):
+    accent=9146ff   Akzentfarbe (Hex ohne #)
+    hide=0          Overlay auch bei Pause/Stopp zeigen (Standard: ausblenden)
+    next=1          nächsten Titel anzeigen
+    cover=0         Cover ausblenden
+    bg=0.72         Deckkraft des Hintergrunds (0–1)
+    scale=1.2       Größe
+    align=right     rechtsbündig (für die rechte Bildschirmseite)
+    label=Musik     eigener Text statt „Jetzt läuft“
+-->
+<style>
+  :root { --accent: #9146ff; --accent-60: rgba(145,70,255,.6); --accent-45: rgba(145,70,255,.45); --accent-light: #c8a3ff; --bg: .72; --scale: 1; }
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: #fff; padding: 14px; }
+  body.right #wrap { margin-left: auto; flex-direction: row-reverse; text-align: right; }
+  body.right .label { justify-content: flex-end; }
+  #wrap {
+    display: flex; align-items: center; gap: 16px; width: 560px; max-width: calc(100vw - 28px);
+    padding: 14px; box-sizing: border-box; border-radius: 18px;
+    background: linear-gradient(135deg, rgba(20,16,32,var(--bg)), rgba(10,10,18,var(--bg)));
+    border: 1px solid rgba(255,255,255,.08);
+    box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.02);
+    transform-origin: top left; transform: scale(var(--scale));
+    transition: opacity .5s ease, margin-top .5s ease;
+  }
+  body.right #wrap { transform-origin: top right; }
+  #wrap.hidden { opacity: 0; margin-top: -20px; }
+  .cover {
+    width: 96px; height: 96px; flex: none; border-radius: 12px; overflow: hidden; position: relative;
+    background: linear-gradient(135deg, var(--accent), #1b1530);
+    box-shadow: 0 0 0 2px var(--accent-60), 0 0 24px var(--accent-45);
+  }
+  .cover img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .4s; }
+  .cover .note { position: absolute; inset: 0; display: grid; place-items: center; font-size: 40px; opacity: .85; }
+  .meta { flex: 1; min-width: 0; }
+  .label { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: .14em;
+           text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+  .eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; }
+  .eq i { width: 3px; background: var(--accent); border-radius: 1px; animation: eq 1s ease-in-out infinite; }
+  .eq i:nth-child(2) { animation-delay: -.3s } .eq i:nth-child(3) { animation-delay: -.6s } .eq i:nth-child(4) { animation-delay: -.15s }
+  .paused .eq i { animation-play-state: paused; }
+  @keyframes eq { 0%,100% { height: 3px } 50% { height: 12px } }
+  .title-box { overflow: hidden; white-space: nowrap; }
+  .title { display: inline-block; font-size: 22px; font-weight: 700; line-height: 1.25; text-shadow: 0 2px 6px rgba(0,0,0,.5); }
+  .title.scroll { animation: marquee var(--dur, 12s) linear infinite; padding-right: 60px; }
+  @keyframes marquee { 0%,15% { transform: translateX(0) } 85%,100% { transform: translateX(var(--shift)) } }
+  .artist { font-size: 15px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.12); margin-top: 10px; overflow: hidden; }
+  .bar div { height: 100%; width: 0; border-radius: 3px; background: linear-gradient(90deg, var(--accent), var(--accent-light)); }
+  .times { display: flex; justify-content: space-between; font-size: 11px; opacity: .65; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .next { font-size: 12px; opacity: .6; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fade { animation: fadeIn .6s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+</style>
+</head>
+<body>
+<div id="wrap" class="hidden">
+  <div class="cover" id="coverBox"><div class="note">♪</div><img id="cover" alt=""></div>
+  <div class="meta" id="meta">
+    <div class="label"><span class="eq"><i></i><i></i><i></i><i></i></span><span id="label">Jetzt läuft</span></div>
+    <div class="title-box" id="titleBox"><span class="title" id="title"></span></div>
+    <div class="artist" id="artist"></div>
+    <div class="bar"><div id="prog"></div></div>
+    <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+    <div class="next" id="next" style="display:none"></div>
+  </div>
+</div>
+<script>
+const P = new URLSearchParams(location.search);
+const root = document.documentElement.style;
+const hex = (P.get('accent') || '').replace('#', '');
+if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+  // Farbvarianten per JS statt color-mix(), damit auch ältere OBS-Versionen (CEF) es korrekt anzeigen
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.substr(i, 2), 16));
+  root.setProperty('--accent', '#' + hex);
+  root.setProperty('--accent-60', `rgba(${r},${g},${b},.6)`);
+  root.setProperty('--accent-45', `rgba(${r},${g},${b},.45)`);
+  root.setProperty('--accent-light', `rgb(${(r + 255) >> 1},${(g + 255) >> 1},${(b + 255) >> 1})`);
+}
+if (P.get('bg')) root.setProperty('--bg', P.get('bg'));
+if (P.get('scale')) root.setProperty('--scale', P.get('scale'));
+if (P.get('align') === 'right') document.body.classList.add('right');
+if (P.get('label')) document.getElementById('label').textContent = P.get('label');
+if (P.get('cover') === '0') document.getElementById('coverBox').style.display = 'none';
+const hideWhenIdle = P.get('hide') !== '0';
+const showNext = P.get('next') === '1';
+
+const $ = id => document.getElementById(id);
+let st = null, shownId = null, recvAt = 0;
+
+const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
+function setTrack(t) {
+  $('title').textContent = t.title;
+  $('artist').textContent = [t.artist, t.album].filter(Boolean).join(' · ');
+  const img = $('cover');
+  if (t.image) { img.style.opacity = 0; img.onload = () => img.style.opacity = 1; img.onerror = () => img.style.opacity = 0; img.src = '/img/' + encodeURIComponent(t.image); }
+  else { img.removeAttribute('src'); img.style.opacity = 0; }
+  const m = $('meta'); m.classList.remove('fade'); void m.offsetWidth; m.classList.add('fade');
+  requestAnimationFrame(marquee);
+}
+function marquee() {
+  const box = $('titleBox'), t = $('title');
+  t.classList.remove('scroll');
+  const over = t.scrollWidth - box.clientWidth;
+  if (over > 4) {
+    t.style.setProperty('--shift', -(over + 20) + 'px');
+    t.style.setProperty('--dur', Math.max(8, over / 25 + 6) + 's');
+    t.classList.add('scroll');
+  }
+}
+
+function render() {
+  const wrap = $('wrap');
+  if (!st || !st.current) { wrap.classList.add('hidden'); shownId = null; return; }
+  const key = st.current.id + ':' + st.load_seq;
+  if (key !== shownId) { shownId = key; setTrack(st.current); }
+  wrap.classList.toggle('paused', !st.playing);
+  wrap.classList.toggle('hidden', hideWhenIdle && !st.playing);
+  if (showNext && st.next && st.repeat !== 'one') { $('next').style.display = ''; $('next').textContent = 'Als Nächstes: ' + st.next.artist + ' – ' + st.next.title; }
+  else $('next').style.display = 'none';
+}
+function tick() {
+  if (st && st.current) {
+    let pos = st.position + (st.playing ? (Date.now() - recvAt) / 1000 : 0);
+    const dur = st.duration || st.current.duration || 0;
+    if (dur) pos = Math.min(pos, dur);
+    $('pos').textContent = fmt(pos);
+    $('dur').textContent = fmt(dur);
+    $('prog').style.width = dur ? (pos / dur * 100) + '%' : '0';
+  }
+  requestAnimationFrame(tick);
+}
+function connect() {
+  const es = new EventSource('/events');
+  es.addEventListener('state', e => { st = JSON.parse(e.data); recvAt = Date.now(); render(); });
+  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+}
+connect();
+tick();
+</script>
+</body>
+</html>

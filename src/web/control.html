@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jellyfin Stream Music</title>
+<style>
+  :root { --accent: #9146ff; --accent-dim: rgba(145,70,255,.18); --bg: #0e0d14; --panel: #17151f; --panel2: #1f1c2a; --text: #ecebf3; --muted: #9a97a8; --line: #2a2738; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; height: 100vh; }
+  button { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.icon { width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; font-size: 15px; }
+  button.on { color: var(--accent); border-color: var(--accent); background: var(--accent-dim); }
+  input[type=text], input[type=password], input[type=url], input[type=number], input[type=search] {
+    width: 100%; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 10px; font: inherit; }
+  input:focus { outline: none; border-color: var(--accent); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+
+  header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 12px; }
+  .np { display: flex; gap: 10px; align-items: center; }
+  .np .cv { width: 56px; height: 56px; border-radius: 8px; flex: none; background: linear-gradient(135deg, var(--accent), #1b1530) center/cover; display: grid; place-items: center; font-size: 22px; overflow: hidden; }
+  .np .cv img { width: 100%; height: 100%; object-fit: cover; }
+  .np .t { min-width: 0; flex: 1; }
+  .np .t b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+  .np .t span { display: block; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+  .ctrl { display: flex; gap: 6px; justify-content: center; margin: 8px 0 4px; }
+  .ctrl #btnPlay { width: 44px; height: 34px; }
+  .seek { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .seek span { width: 38px; text-align: center; }
+  .vol { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .vol span { width: 38px; text-align: center; }
+  #status { margin-top: 6px; font-size: 12px; color: #ffb4b4; display: none; }
+
+  nav { display: flex; overflow-x: auto; background: var(--panel); border-bottom: 1px solid var(--line); scrollbar-width: none; }
+  nav button { border: 0; border-radius: 0; background: none; padding: 9px 11px; color: var(--muted); white-space: nowrap; border-bottom: 2px solid transparent; }
+  nav button.active { color: var(--text); border-bottom-color: var(--accent); }
+  main { flex: 1; overflow-y: auto; padding: 10px 12px 60px; }
+  .bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+  .bar h3 { margin: 0; flex: 1; font-size: 15px; min-width: 120px; }
+  .list { display: flex; flex-direction: column; gap: 2px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 8px; cursor: pointer; }
+  .row:hover { background: var(--panel); }
+  .row.cur { background: var(--accent-dim); }
+  .row .th { width: 40px; height: 40px; border-radius: 6px; flex: none; background: var(--panel2); display: grid; place-items: center; color: var(--muted); overflow: hidden; }
+  .row .th img { width: 100%; height: 100%; object-fit: cover; }
+  .row .tx { flex: 1; min-width: 0; }
+  .row .tx b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .tx span { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .num { width: 22px; text-align: right; color: var(--muted); font-size: 12px; flex: none; }
+  .row .acts { display: flex; gap: 4px; flex: none; opacity: .55; }
+  .row:hover .acts { opacity: 1; }
+  .row .acts button { width: 28px; height: 28px; padding: 0; font-size: 13px; }
+  .row .tx span.kind { display: inline; }
+  .kind { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); }
+  .empty { color: var(--muted); text-align: center; padding: 30px 10px; }
+  .more { width: 100%; margin-top: 8px; }
+
+  .form { display: grid; gap: 10px; max-width: 560px; }
+  .form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .card h4 { margin: 0 0 8px; font-size: 14px; }
+  .urlrow { display: flex; gap: 6px; margin: 4px 0 10px; }
+  .urlrow input { font-family: Consolas, monospace; font-size: 12px; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; font-size: 13px; }
+  .opts label { display: flex; gap: 6px; align-items: center; color: var(--text); }
+  #toast { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--accent);
+           padding: 8px 14px; border-radius: 10px; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <div class="np">
+    <div class="cv" id="npCover">♪</div>
+    <div class="t"><b id="npTitle">Nichts läuft</b><span id="npArtist">Wähle Musik aus deiner Bibliothek</span></div>
+  </div>
+  <div class="ctrl">
+    <button class="icon" id="btnShuffle" title="Zufallswiedergabe">🔀</button>
+    <button class="icon" id="btnPrev" title="Zurück">⏮</button>
+    <button class="icon primary" id="btnPlay" title="Play/Pause">▶</button>
+    <button class="icon" id="btnNext" title="Weiter">⏭</button>
+    <button class="icon" id="btnRepeat" title="Wiederholen">🔁</button>
+  </div>
+  <div class="seek"><span id="tPos">0:00</span><input type="range" id="seek" min="0" max="100" step="0.5" value="0"><span id="tDur">0:00</span></div>
+  <div class="vol"><span>🔊</span><input type="range" id="vol" min="0" max="100" step="1"><span id="volTxt"></span></div>
+  <div id="status"></div>
+</header>
+<nav id="tabs">
+  <button data-v="queue">Warteschlange</button>
+  <button data-v="search">Suche</button>
+  <button data-v="albums">Alben</button>
+  <button data-v="recent">Neu</button>
+  <button data-v="artists">Künstler</button>
+  <button data-v="playlists">Playlists</button>
+  <button data-v="settings">⚙ Einstellungen</button>
+</nav>
+<main id="main"></main>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+const KIND = { MusicAlbum: 'Album', MusicArtist: 'Künstler', Playlist: 'Playlist', Audio: 'Titel' };
+
+let st = null, queue = [], recvAt = 0, seeking = false, volDrag = false, view = 'queue', searchTimer = null;
+
+// ---------- Server-Kommunikation
+async function api(path, body) {
+  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
+  const r = await fetch(path, opt);
+  let data = {};
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(data.message || ('Fehler ' + r.status));
+  return data;
+}
+const cmd = (action, value) => api('/api/cmd', { action, value }).catch(e => toast(e.message));
+async function enqueue(kind, id, mode, start) {
+  try { const r = await api('/api/queue', { kind, id, mode, start }); toast(r.message); }
+  catch (e) { toast(e.message); }
+}
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
+
+function connect() {
+  const es = new EventSource('/events');
+  es.addEventListener('state', e => { st = JSON.parse(e.data); recvAt = Date.now(); renderState(); });
+  es.addEventListener('queue', e => { queue = JSON.parse(e.data); if (view === 'queue') renderQueue(); });
+  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+}
+
+// ---------- Kopfbereich
+function renderState() {
+  const c = st.current;
+  $('#npTitle').textContent = c ? c.title : 'Nichts läuft';
+  $('#npArtist').textContent = c ? [c.artist, c.album].filter(Boolean).join(' · ') : 'Wähle Musik aus deiner Bibliothek';
+  const cv = $('#npCover');
+  const want = c && c.image ? '/img/' + encodeURIComponent(c.image) : '';
+  if (cv.dataset.src !== want) { cv.dataset.src = want; cv.innerHTML = want ? `<img src="${want}" onerror="this.remove()">` : '♪'; }
+  $('#btnPlay').textContent = st.playing ? '⏸' : '▶';
+  $('#btnShuffle').classList.toggle('on', st.shuffle);
+  const rb = $('#btnRepeat');
+  rb.classList.toggle('on', st.repeat !== 'off');
+  rb.textContent = st.repeat === 'one' ? '🔂' : '🔁';
+  rb.title = { off: 'Wiederholen: aus', all: 'Wiederholen: alle', one: 'Wiederholen: Titel' }[st.repeat];
+  if (!volDrag) { $('#vol').value = Math.round(st.volume * 100); $('#volTxt').textContent = Math.round(st.volume * 100) + '%'; }
+  const s = $('#status');
+  if (!st.connected) { s.style.display = 'block'; s.textContent = st.configured ? ('⚠ ' + (st.status || 'Nicht mit Jellyfin verbunden')) : '⚠ Noch nicht eingerichtet – bitte unter ⚙ Einstellungen Jellyfin eintragen.'; }
+  else s.style.display = 'none';
+  if (view === 'queue') markCurrent();
+}
+function tick() {
+  if (st && !seeking) {
+    const dur = st.duration || (st.current && st.current.duration) || 0;
+    let pos = st.position + (st.playing && st.current ? (Date.now() - recvAt) / 1000 : 0);
+    if (dur) pos = Math.min(pos, dur);
+    $('#seek').max = dur || 100; $('#seek').value = st.current ? pos : 0;
+    $('#tPos').textContent = fmt(st.current ? pos : 0); $('#tDur').textContent = fmt(dur);
+  }
+  setTimeout(tick, 250);
+}
+$('#btnPlay').onclick = () => cmd('toggle');
+$('#btnNext').onclick = () => cmd('next');
+$('#btnPrev').onclick = () => cmd('prev');
+$('#btnShuffle').onclick = () => cmd('shuffle');
+$('#btnRepeat').onclick = () => cmd('repeat');
+const seekEl = $('#seek');
+seekEl.oninput = () => { seeking = true; $('#tPos').textContent = fmt(seekEl.value); };
+seekEl.onchange = () => { cmd('seek', parseFloat(seekEl.value)); setTimeout(() => seeking = false, 400); };
+const volEl = $('#vol');
+let volSend = 0;
+volEl.oninput = () => {
+  volDrag = true; $('#volTxt').textContent = volEl.value + '%';
+  const now = Date.now(); if (now - volSend > 120) { volSend = now; cmd('volume', volEl.value / 100); }
+};
+volEl.onchange = () => { cmd('volume', volEl.value / 100); setTimeout(() => volDrag = false, 300); };
+
+// ---------- Listen
+function thumb(image, fallback) {
+  return `<div class="th">${image ? `<img loading="lazy" src="/img/${encodeURIComponent(image)}" onerror="this.remove()">` : ''}${image ? '' : fallback}</div>`;
+}
+const ICON = { MusicAlbum: '💿', MusicArtist: '🎤', Playlist: '📃', Audio: '♪' };
+
+function itemRow(it, showKind) {
+  const isTrack = it.kind === 'Audio';
+  const parts = [showKind ? `<span class="kind">${KIND[it.kind] || ''}</span>` : '', it.kind === 'MusicArtist' && showKind ? '' : esc(it.subtitle), isTrack && it.duration ? fmt(it.duration) : ''];
+  const sub = parts.filter(Boolean).join(' · ');
+  const acts = isTrack
+    ? `<button title="Jetzt spielen" data-a="now">▶</button><button title="Als Nächstes" data-a="next">⤵</button><button title="Anhängen" data-a="append">＋</button><button title="Instant-Mix" data-a="mix">✦</button>`
+    : `<button title="Abspielen (ersetzt Warteschlange)" data-a="replace">▶</button><button title="Als Nächstes" data-a="next">⤵</button><button title="Anhängen" data-a="append">＋</button>${it.kind !== 'Playlist' ? '<button title="Instant-Mix" data-a="mix">✦</button>' : ''}`;
+  return `<div class="row" data-id="${esc(it.id)}" data-kind="${esc(it.kind)}" data-name="${esc(it.name)}">${thumb(it.image, ICON[it.kind] || '♪')}
+    <div class="tx"><b>${esc(it.name)}</b><span>${sub}</span></div><div class="acts">${acts}</div></div>`;
+}
+function bindRows(container, onOpen) {
+  container.querySelectorAll('.row').forEach(r => {
+    r.querySelectorAll('.acts button').forEach(b => b.onclick = ev => {
+      ev.stopPropagation();
+      const a = b.dataset.a;
+      if (a === 'mix') enqueue('mix', r.dataset.id, 'replace');
+      else enqueue(r.dataset.kind, r.dataset.id, a);
+    });
+    r.onclick = () => onOpen(r);
+  });
+}
+function openRow(r) {
+  if (r.dataset.kind === 'Audio') enqueue('Audio', r.dataset.id, 'now');
+  else openDetail(r.dataset.kind, r.dataset.id, r.dataset.name);
+}
+
+// ---------- Ansichten
+function setView(v) {
+  view = v;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.v === v));
+  if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
+  const m = $('#main'); m.scrollTop = 0;
+  if (v === 'queue') renderQueue();
+  else if (v === 'search') renderSearch();
+  else if (v === 'settings') renderSettings();
+  else renderBrowse(v);
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setView(b.dataset.v));
+
+function renderQueue() {
+  const m = $('#main');
+  const cur = st ? st.index : null;
+  m.innerHTML = `<div class="bar"><h3>Warteschlange (${queue.length})</h3>
+      <button id="qRandom" title="200 zufällige Titel aus der ganzen Bibliothek">🎲 Zufallsmix</button>
+      <button id="qClearUp">Kommende leeren</button><button id="qClear">Alles leeren</button></div>
+    <div class="list" id="qList">${queue.length ? queue.map((t, i) => `
+      <div class="row${i === cur ? ' cur' : ''}" data-i="${i}">
+        <div class="num">${i === cur ? (st && st.playing ? '▶' : '❚❚') : i + 1}</div>${thumb(t.image, '♪')}
+        <div class="tx"><b>${esc(t.title)}</b><span>${esc([t.artist, t.album].filter(Boolean).join(' · '))} · ${fmt(t.duration)}</span></div>
+        <div class="acts"><button data-a="move_up" title="Nach oben">↑</button><button data-a="move_down" title="Nach unten">↓</button><button data-a="remove" title="Entfernen">✕</button></div>
+      </div>`).join('') : '<div class="empty">Die Warteschlange ist leer.<br>Such dir Musik unter „Suche“, „Alben“ oder „Playlists“ aus – oder starte einen 🎲 Zufallsmix.</div>'}</div>`;
+  $('#qRandom').onclick = () => enqueue('random', '', 'replace');
+  $('#qClearUp').onclick = () => cmd('clear_upcoming');
+  $('#qClear').onclick = () => { if (confirm('Warteschlange komplett leeren?')) cmd('clear'); };
+  m.querySelectorAll('.row').forEach(r => {
+    const i = +r.dataset.i;
+    r.onclick = () => cmd('jump', i);
+    r.querySelectorAll('button').forEach(b => b.onclick = ev => { ev.stopPropagation(); cmd(b.dataset.a, i); });
+  });
+}
+function markCurrent() {
+  const list = $('#qList'); if (!list) return;
+  list.querySelectorAll('.row').forEach(r => {
+    const i = +r.dataset.i, isCur = i === st.index;
+    r.classList.toggle('cur', isCur);
+    r.querySelector('.num').textContent = isCur ? (st.playing ? '▶' : '❚❚') : i + 1;
+  });
+}
+
+const BROWSE_TITLE = { albums: 'Alben', recent: 'Zuletzt hinzugefügt', artists: 'Künstler', playlists: 'Playlists' };
+async function renderBrowse(v, start = 0) {
+  const m = $('#main');
+  if (start === 0) m.innerHTML = `<div class="bar"><h3>${BROWSE_TITLE[v]}</h3></div><div class="list" id="bList"><div class="empty">Lade …</div></div>`;
+  try {
+    const r = await api(`/api/browse?view=${v}&start=${start}`);
+    if (view !== v) return;
+    const list = $('#bList');
+    if (start === 0) list.innerHTML = '';
+    const tmp = document.createElement('div');
+    tmp.innerHTML = r.items.map(it => itemRow(it, false)).join('');
+    bindRows(tmp, openRow);
+    [...tmp.children].forEach(c => list.appendChild(c));
+    if (!list.children.length) list.innerHTML = '<div class="empty">Nichts gefunden.</div>';
+    m.querySelector('.more')?.remove();
+    const loaded = start + r.items.length;
+    if (loaded < r.total && r.items.length) {
+      const b = document.createElement('button'); b.className = 'more'; b.textContent = `Mehr laden (${loaded} von ${r.total})`;
+      b.onclick = () => { b.disabled = true; renderBrowse(v, loaded); };
+      m.appendChild(b);
+    }
+  } catch (e) { if (view === v) $('#bList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+let lastSearch = '';
+function renderSearch() {
+  const m = $('#main');
+  m.innerHTML = `<div class="bar"><input type="search" id="q" placeholder="Titel, Album, Künstler oder Playlist suchen …" value="${esc(lastSearch)}"></div><div class="list" id="sList"></div>`;
+  const q = $('#q'); q.focus();
+  q.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(doSearch, 300); };
+  if (lastSearch) doSearch();
+}
+async function doSearch() {
+  const q = $('#q'); if (!q) return;
+  lastSearch = q.value;
+  const list = $('#sList');
+  if (!lastSearch.trim()) { list.innerHTML = ''; return; }
+  list.innerHTML = '<div class="empty">Suche …</div>';
+  try {
+    const term = lastSearch;
+    const r = await api('/api/browse?view=search&q=' + encodeURIComponent(term));
+    if (term !== lastSearch || view !== 'search') return;
+    list.innerHTML = r.items.length ? r.items.map(it => itemRow(it, true)).join('') : '<div class="empty">Keine Treffer.</div>';
+    bindRows(list, openRow);
+  } catch (e) { list.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+async function openDetail(kind, id, name) {
+  const back = view;
+  view = 'detail';
+  const m = $('#main'); m.scrollTop = 0;
+  m.innerHTML = `<div class="bar"><button id="dBack">← Zurück</button><h3>${esc(name)} <span class="kind">${KIND[kind] || ''}</span></h3></div>
+    <div class="bar"><button class="primary" id="dPlay">▶ Abspielen</button><button id="dShuf">🔀 Gemischt</button><button id="dNext">⤵ Als Nächstes</button><button id="dApp">＋ Anhängen</button>${kind !== 'Playlist' ? '<button id="dMix">✦ Mix</button>' : ''}</div>
+    <div class="list" id="dList"><div class="empty">Lade …</div></div>`;
+  $('#dBack').onclick = () => setView(back);
+  $('#dPlay').onclick = () => enqueue(kind, id, 'replace');
+  $('#dShuf').onclick = async () => { if (!st.shuffle) await cmd('shuffle'); enqueue(kind, id, 'replace'); };
+  $('#dNext').onclick = () => enqueue(kind, id, 'next');
+  $('#dApp').onclick = () => enqueue(kind, id, 'append');
+  if ($('#dMix')) $('#dMix').onclick = () => enqueue('mix', id, 'replace');
+  try {
+    const r = await api(`/api/tracks?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
+    const list = $('#dList'); if (!list) return;
+    list.innerHTML = r.tracks.length ? r.tracks.map((t, i) => `
+      <div class="row" data-i="${i}" data-id="${esc(t.id)}"><div class="num">${i + 1}</div>${thumb(t.image, '♪')}
+        <div class="tx"><b>${esc(t.title)}</b><span>${esc(kind === 'MusicAlbum' ? t.artist : [t.artist, t.album].filter(Boolean).join(' · '))} · ${fmt(t.duration)}</span></div>
+        <div class="acts"><button data-a="next" title="Als Nächstes">⤵</button><button data-a="append" title="Anhängen">＋</button></div></div>`).join('')
+      : '<div class="empty">Keine Titel.</div>';
+    list.querySelectorAll('.row').forEach(row => {
+      row.onclick = () => enqueue(kind, id, 'replace', +row.dataset.i);
+      row.querySelectorAll('button').forEach(b => b.onclick = ev => { ev.stopPropagation(); enqueue('Audio', row.dataset.id, b.dataset.a); });
+    });
+  } catch (e) { $('#dList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+// ---------- Einstellungen
+async function renderSettings() {
+  const m = $('#main');
+  const c = await api('/api/config').catch(() => ({}));
+  const base = location.origin;
+  m.innerHTML = `
+  <div class="card"><h4>Jellyfin-Verbindung</h4>
+    <div class="form">
+      <label>Jellyfin-Adresse<input type="url" id="cUrl" placeholder="http://192.168.1.10:8096" value="${esc(c.jellyfin_url)}"></label>
+      <label>Benutzername<input type="text" id="cUser" value="${esc(c.username)}" autocomplete="username"></label>
+      <label>Passwort<input type="password" id="cPw" placeholder="${c.has_password ? '•••••• (gespeichert – leer lassen zum Behalten)' : ''}" autocomplete="current-password"></label>
+      <label>API-Schlüssel (optional, statt Passwort – Jellyfin-Dashboard → API-Schlüssel)<input type="text" id="cKey" value="${esc(c.api_key)}"></label>
+      <div class="opts">
+        <label>Max. Bitrate <input type="number" id="cBit" style="width:90px" min="64" max="3200" value="${c.max_bitrate_kbps || 320}"> kbit/s</label>
+        <label>Port <input type="number" id="cPort" style="width:90px" value="${c.port || 8787}"></label>
+        <label><input type="checkbox" id="cLan" ${c.bind === '0.0.0.0' ? 'checked' : ''}> im Heimnetz erreichbar (Handy-Steuerung)</label>
+      </div>
+      <label>Textdatei für OBS-Textquelle („Interpret – Titel“, leer = aus)<input type="text" id="cNp" value="${esc(c.nowplaying_file)}"></label>
+      <div><button class="primary" id="cSave">Speichern &amp; verbinden</button></div>
+      <div class="hint">Gespeichert in: ${esc(c.config_path)}</div>
+    </div>
+  </div>
+  <div class="card"><h4>1. Audio in OBS</h4>
+    <div class="hint">Neue <b>Browserquelle</b> anlegen, diese URL eintragen und <b>„Audio über OBS steuern“</b> anhaken. Größe egal (z. B. 300×100), Quelle darf unsichtbar sein – aber <b>„Quelle herunterfahren, wenn nicht sichtbar“ ausgeschaltet lassen</b>. Damit du die Musik selbst hörst: im Audiomixer → Erweiterte Audioeigenschaften → Audioüberwachung auf „Überwachen und ausgeben“.</div>
+    <div class="urlrow"><input type="text" readonly value="${base}/player"><button data-copy>Kopieren</button></div>
+  </div>
+  <div class="card"><h4>2. Overlay (Jetzt läuft)</h4>
+    <div class="hint">Zweite Browserquelle, Größe z. B. <b>620 × 180</b>. Hier anpassen und URL kopieren:</div>
+    <div class="opts" style="margin:8px 0">
+      <label>Farbe <input type="color" id="oCol" value="#9146ff"></label>
+      <label><input type="checkbox" id="oHide" checked> bei Pause ausblenden</label>
+      <label><input type="checkbox" id="oNext"> nächsten Titel zeigen</label>
+      <label><input type="checkbox" id="oRight"> rechtsbündig</label>
+      <label><input type="checkbox" id="oCover" checked> Cover</label>
+      <label>Größe <input type="number" id="oScale" style="width:70px" step="0.1" min="0.5" max="3" value="1"></label>
+      <label>Hintergrund <input type="range" id="oBg" min="0" max="1" step="0.05" value="0.72" style="width:90px"></label>
+    </div>
+    <div class="urlrow"><input type="text" readonly id="oUrl"><button data-copy>Kopieren</button><button id="oOpen">Vorschau</button></div>
+  </div>
+  <div class="card"><h4>3. Steuerung als OBS-Dock</h4>
+    <div class="hint">OBS → Docks → Benutzerdefinierte Browser-Docks → Name „Musik“ und diese URL:</div>
+    <div class="urlrow"><input type="text" readonly value="${base}/"><button data-copy>Kopieren</button></div>
+    <div class="hint">Alternativ als Textquelle: <code>${base}/nowplaying.txt</code> bzw. die Textdatei oben.</div>
+  </div>`;
+  const ov = () => {
+    const p = new URLSearchParams();
+    const col = $('#oCol').value.replace('#', ''); if (col !== '9146ff') p.set('accent', col);
+    if (!$('#oHide').checked) p.set('hide', '0');
+    if ($('#oNext').checked) p.set('next', '1');
+    if ($('#oRight').checked) p.set('align', 'right');
+    if (!$('#oCover').checked) p.set('cover', '0');
+    if (+$('#oScale').value !== 1) p.set('scale', $('#oScale').value);
+    if (+$('#oBg').value !== 0.72) p.set('bg', $('#oBg').value);
+    const q = p.toString();
+    $('#oUrl').value = base + '/overlay' + (q ? '?' + q : '');
+  };
+  m.querySelectorAll('.opts input').forEach(i => i.oninput = ov); ov();
+  $('#oOpen').onclick = () => window.open($('#oUrl').value, '_blank', 'width=660,height=220');
+  m.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => {
+    const inp = b.parentElement.querySelector('input'); inp.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(inp.value) : Promise.reject()).catch(() => document.execCommand('copy'));
+    toast('Kopiert');
+  });
+  $('#cSave').onclick = async () => {
+    const btn = $('#cSave'); btn.disabled = true; btn.textContent = 'Verbinde …';
+    try {
+      const r = await api('/api/config', {
+        jellyfin_url: $('#cUrl').value, username: $('#cUser').value, password: $('#cPw').value, api_key: $('#cKey').value,
+        port: +$('#cPort').value, bind: $('#cLan').checked ? '0.0.0.0' : '127.0.0.1',
+        max_bitrate_kbps: +$('#cBit').value, nowplaying_file: $('#cNp').value,
+      });
+      toast(r.message); $('#cPw').value = '';
+    } catch (e) { toast(e.message); }
+    btn.disabled = false; btn.textContent = 'Speichern & verbinden';
+  };
+}
+
+connect();
+tick();
+const startView = location.hash.slice(1);
+setView(['queue', 'search', 'albums', 'recent', 'artists', 'playlists', 'settings'].includes(startView) ? startView : 'queue');
+</script>
+</body>
+</html>
