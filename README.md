@@ -2,7 +2,7 @@
 
 Spielt Musik aus deinem **Jellyfin**-Server direkt in deinem Stream ab – mit Steuerung als OBS-Dock und einer **„Jetzt läuft“-Anzeige** als Overlay.
 
-Ein einzelnes Programm (Rust, keine Installation nötig) startet einen kleinen lokalen Server mit drei Seiten:
+Ein einzelnes Programm (Rust, keine Installation nötig) startet im Tray einen kleinen lokalen Server mit drei Seiten:
 
 | Seite | Zweck | In OBS als |
 |---|---|---|
@@ -19,11 +19,13 @@ Ein einzelnes Programm (Rust, keine Installation nötig) startet einen kleinen l
 - Musik läuft als **eigene Audioquelle in OBS** – getrennt regelbar, eigene Spur möglich
 - Overlay blendet sich bei Pause automatisch aus, langer Titel läuft als Laufschrift, Farbe/Größe/Ausrichtung per URL einstellbar
 - `nowplaying.txt` („Interpret – Titel“) für eine OBS-Textquelle
+- läuft unauffällig im Windows-Tray, ohne Konsolenfenster
 - Formate, die der OBS-Browser nicht direkt kann, transkodiert Jellyfin automatisch zu MP3
 
 ## Einrichtung
 
 1. `jellyfin_overlay-windows-x64.exe` aus den [Releases](https://github.com/areadox/jellyfin_overlay/releases) in einen eigenen Ordner legen und starten. Beim ersten Start öffnet sich die Einstellungsseite.
+   Das Programm läuft ohne Konsolenfenster im **Tray** (violettes Notensymbol): Linksklick öffnet die Steuerung, Rechtsklick zeigt das Menü (Overlay-Vorschau, Player, Ordner mit `config.toml`, **Beenden**). Ein zweiter Start öffnet einfach die Steuerung.
 2. Jellyfin-Adresse (z. B. `http://192.168.1.10:8096`), Benutzername und Passwort eintragen → **Speichern & verbinden**.
 3. **Audio:** In OBS eine *Browserquelle* mit `http://127.0.0.1:8787/player` anlegen und **„Audio über OBS steuern“** anhaken.
    „Quelle herunterfahren, wenn nicht sichtbar“ muss **aus** bleiben. Damit du die Musik selbst hörst:

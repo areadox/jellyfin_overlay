@@ -1,8 +1,13 @@
 //! Jellyfin Stream Music
 //! Lokaler Server: Steuerseite (/), Audio-Player für OBS (/player), Now-Playing-Overlay (/overlay).
 
+// Unter Windows ohne Konsolenfenster starten (nur im Release-Build, damit Debug-Ausgaben sichtbar bleiben)
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod config;
 mod jellyfin;
+#[cfg(windows)]
+mod tray;
 
 use axum::{
     body::Body,
@@ -288,9 +293,23 @@ impl App {
 
 // ---------------------------------------------------------------- Main
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    let rt = tokio::runtime::Runtime::new().expect("Tokio-Runtime");
     let cfg = Config::load();
+    let host = if cfg.bind == "0.0.0.0" { "localhost".to_string() } else { cfg.bind.clone() };
+    let base = format!("http://{host}:{}", cfg.port);
+
+    let addr = format!("{}:{}", cfg.bind, cfg.port);
+    let listener = match rt.block_on(tokio::net::TcpListener::bind(&addr)) {
+        Ok(l) => l,
+        Err(e) => {
+            // Meist läuft das Programm schon (im Tray) – dann einfach die Steuerung öffnen.
+            eprintln!("Port {addr} kann nicht geöffnet werden: {e}");
+            open_browser(&format!("{base}/"));
+            return;
+        }
+    };
+
     let (tx, _) = broadcast::channel(256);
     let http = reqwest::Client::builder()
         .user_agent(format!("{}/{}", jellyfin::CLIENT_NAME, env!("CARGO_PKG_VERSION")))
@@ -323,28 +342,15 @@ async fn main() {
         .route("/nowplaying.txt", get(nowplaying_txt))
         .with_state(app.clone());
 
-    let addr = format!("{}:{}", cfg.bind, cfg.port);
-    let listener = match tokio::net::TcpListener::bind(&addr).await {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("Port {addr} kann nicht geöffnet werden: {e}\nLäuft das Programm schon? Port in config.toml ändern.");
-            wait_for_enter();
-            return;
-        }
-    };
-    let host = if cfg.bind == "0.0.0.0" { "localhost".to_string() } else { cfg.bind.clone() };
-    let base = format!("http://{host}:{}", cfg.port);
     println!("Jellyfin Stream Music v{}", env!("CARGO_PKG_VERSION"));
-    println!("─────────────────────────────────────────────");
     println!("Steuerung (Browser / OBS-Dock): {base}/");
     println!("Audio-Quelle für OBS:           {base}/player");
     println!("Now-Playing-Overlay für OBS:    {base}/overlay");
     println!("Konfiguration:                  {}", config::config_path().display());
-    println!("Zum Beenden dieses Fenster schließen.");
 
     if cfg.is_configured() {
         let a = app.clone();
-        tokio::spawn(async move {
+        rt.spawn(async move {
             match a.reconnect().await {
                 Ok(s) => println!("Mit Jellyfin verbunden: {}", s.base),
                 Err(e) => eprintln!("Jellyfin: {e}"),
@@ -354,17 +360,36 @@ async fn main() {
         open_browser(&format!("{base}/#settings"));
     }
 
-    axum::serve(listener, router).await.expect("Server");
-}
+    rt.spawn(async move {
+        if let Err(e) = axum::serve(listener, router).await {
+            eprintln!("Server-Fehler: {e}");
+        }
+    });
 
-fn wait_for_enter() {
-    let mut s = String::new();
-    let _ = std::io::stdin().read_line(&mut s);
-}
-
-fn open_browser(url: &str) {
+    // Windows: kein Konsolenfenster, stattdessen Tray-Symbol (blockiert bis „Beenden“).
     #[cfg(windows)]
-    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    tray::run(&base);
+
+    // Andere Systeme: im Terminal laufen lassen, Strg+C beendet.
+    #[cfg(not(windows))]
+    {
+        println!("Zum Beenden Strg+C drücken.");
+        let _ = rt.block_on(tokio::signal::ctrl_c());
+    }
+
+    rt.shutdown_timeout(std::time::Duration::from_millis(500));
+}
+
+pub(crate) fn open_browser(url: &str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg(url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
