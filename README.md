@@ -70,7 +70,7 @@ nowplaying_file = "nowplaying.txt"
 cargo build --release
 ```
 
-Windows- und Linux-Builds erstellt der GitHub-Workflow (manuell oder per Tag `v*`).
+Windows- und Linux-Builds erstellt der GitHub-Workflow bei jedem Push auf `main`; ein Release entsteht bei `[release]` in der Commit-Nachricht oder manuell über „Run workflow“.
 
 ## Download
 

@@ -1,9 +1,18 @@
 name: Build
 
+# Baut bei jedem Push auf main die Windows- und Linux-Datei (als Artefakt).
+# Ein Release (Tag v<Version aus Cargo.toml>) wird nur erstellt, wenn die
+# Commit-Nachricht "[release]" enthält, oder manuell über "Run workflow".
+
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Release erstellen"
+        type: boolean
+        default: false
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
   contents: write
@@ -32,8 +41,23 @@ jobs:
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
-      - name: An Release anhängen (nur bei Tag)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+
+  release:
+    needs: build
+    if: contains(github.event.head_commit.message, '[release]') || inputs.release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version aus Cargo.toml lesen
+        id: v
+        run: echo "version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
         with:
-          files: ${{ matrix.asset }}
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          name: v${{ steps.v.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          files: dist/*
