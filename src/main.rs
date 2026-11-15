@@ -1,11 +1,15 @@
 //! Jellyfin Stream Music
-//! Lokaler Server: Steuerseite (/), Audio-Player für OBS (/player), Now-Playing-Overlay (/overlay).
+//! Lokaler Server: Steuerseite (/), Audio-Player für OBS (/player), Now-Playing-Overlay (/overlay),
+//! Songwünsche für Streamer.bot (/sb/request).
 
 // Unter Windows ohne Konsolenfenster starten (nur im Release-Build, damit Debug-Ausgaben sichtbar bleiben)
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod config;
-mod jellyfin;
+mod player;
+mod requests;
+mod sources;
+mod system_media;
 #[cfg(windows)]
 mod tray;
 
@@ -20,17 +24,19 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use config::Config;
+use config::{source_name, Config, SOURCES};
 use futures_util::{stream, Stream, StreamExt};
-use jellyfin::{Item, Session};
+use player::{now_ms, Player, Repeat};
 use rand::seq::SliceRandom;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sources::{Backend, BrowseItem, Track};
 use std::{
+    collections::HashMap,
     convert::Infallible,
-    sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{atomic::Ordering, Arc, Mutex},
 };
+use system_media::{Cmd as SysCmd, SystemMedia};
 use tokio::sync::{broadcast, RwLock};
 use tokio_stream::wrappers::BroadcastStream;
 
@@ -38,232 +44,229 @@ const CONTROL_HTML: &str = include_str!("web/control.html");
 const PLAYER_HTML: &str = include_str!("web/player.html");
 const OVERLAY_HTML: &str = include_str!("web/overlay.html");
 
-// ---------------------------------------------------------------- Datenmodell
-
-#[derive(Serialize, Clone, Debug)]
-struct Track {
-    id: String,
-    title: String,
-    artist: String,
-    album: String,
-    duration: f64,
-    image: Option<String>,
-}
-
-impl From<&Item> for Track {
-    fn from(i: &Item) -> Self {
-        Track {
-            id: i.id.clone(),
-            title: i.name(),
-            artist: i.artist(),
-            album: i.album.clone().unwrap_or_default(),
-            duration: i.duration_secs(),
-            image: i.image_id(),
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
-#[serde(rename_all = "lowercase")]
-enum Repeat {
-    Off,
-    All,
-    One,
-}
-
-struct Player {
-    queue: Vec<Track>,
-    index: Option<usize>,
-    playing: bool,
-    position: f64,
-    duration: f64,
-    volume: f64,
-    shuffle: bool,
-    repeat: Repeat,
-    seek_seq: u64,
-    seek_to: f64,
-    load_seq: u64,
-    updated: u128,
-    error_streak: u32,
-}
-
-fn now_ms() -> u128 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
-}
-
-impl Player {
-    fn new(volume: f64) -> Self {
-        Player {
-            queue: vec![],
-            index: None,
-            playing: false,
-            position: 0.0,
-            duration: 0.0,
-            volume,
-            shuffle: false,
-            repeat: Repeat::Off,
-            seek_seq: 0,
-            seek_to: 0.0,
-            load_seq: 0,
-            updated: now_ms(),
-            error_streak: 0,
-        }
-    }
-
-    fn current(&self) -> Option<&Track> {
-        self.index.and_then(|i| self.queue.get(i))
-    }
-
-    fn start(&mut self, idx: usize) {
-        if idx >= self.queue.len() {
-            return self.stop();
-        }
-        self.index = Some(idx);
-        self.duration = self.queue[idx].duration;
-        self.position = 0.0;
-        self.playing = true;
-        self.load_seq += 1;
-    }
-
-    fn stop(&mut self) {
-        self.index = None;
-        self.playing = false;
-        self.position = 0.0;
-        self.duration = 0.0;
-        self.load_seq += 1;
-    }
-
-    fn seek(&mut self, to: f64) {
-        self.seek_to = to.max(0.0);
-        self.position = self.seek_to;
-        self.seek_seq += 1;
-    }
-
-    /// `auto` = Titel ist von selbst zu Ende gelaufen (dann greift „Titel wiederholen“)
-    fn next(&mut self, auto: bool) {
-        let len = self.queue.len();
-        match self.index {
-            None if len > 0 => self.start(0),
-            None => self.stop(),
-            Some(i) if auto && self.repeat == Repeat::One => self.start(i),
-            Some(i) if i + 1 < len => self.start(i + 1),
-            Some(_) if self.repeat != Repeat::Off && len > 0 => self.start(0),
-            Some(_) => self.stop(),
-        }
-    }
-
-    fn prev(&mut self) {
-        match self.index {
-            Some(i) if self.position <= 3.0 && i > 0 => self.start(i - 1),
-            Some(0) if self.position <= 3.0 && self.repeat == Repeat::All => self.start(self.queue.len() - 1),
-            Some(_) => self.seek(0.0),
-            None => {}
-        }
-    }
-
-    fn state_json(&self, app_status: &AppStatus) -> String {
-        let next = self
-            .index
-            .map(|i| i + 1)
-            .or(Some(0))
-            .and_then(|i| self.queue.get(i))
-            .cloned();
-        json!({
-            "current": self.current(),
-            "next": next,
-            "index": self.index,
-            "queue_len": self.queue.len(),
-            "playing": self.playing,
-            "position": self.position,
-            "duration": self.duration,
-            "volume": self.volume,
-            "shuffle": self.shuffle,
-            "repeat": self.repeat,
-            "seek_seq": self.seek_seq,
-            "seek_to": self.seek_to,
-            "load_seq": self.load_seq,
-            "updated": self.updated as u64,
-            "connected": app_status.connected,
-            "configured": app_status.configured,
-            "status": app_status.message,
-            "user": app_status.user,
-        })
-        .to_string()
-    }
-
-    fn queue_json(&self) -> String {
-        serde_json::to_string(&self.queue).unwrap_or_else(|_| "[]".into())
-    }
-}
+// ---------------------------------------------------------------- App-Zustand
 
 #[derive(Clone, Default)]
-struct AppStatus {
+struct SourceStatus {
     connected: bool,
-    configured: bool,
     message: String,
-    user: String,
 }
 
-struct App {
+pub struct App {
     cfg: RwLock<Config>,
-    session: RwLock<Option<Session>>,
+    backends: RwLock<HashMap<String, Backend>>,
+    status: Mutex<HashMap<String, SourceStatus>>,
     player: Mutex<Player>,
-    status: Mutex<AppStatus>,
     tx: broadcast::Sender<(&'static str, String)>,
     http: reqwest::Client,
     last_np: Mutex<String>,
+    sys: Arc<SystemMedia>,
+    /// Kopie der wichtigsten Einstellungen für synchrone Zugriffe (Tray, broadcast)
+    quick: Mutex<Quick>,
+}
+
+#[derive(Clone)]
+struct Quick {
+    active: String,
+    requests_enabled: bool,
+    nowplaying_file: String,
+    enabled: Vec<(String, bool)>,
+}
+
+impl Quick {
+    fn from(c: &Config) -> Self {
+        Quick {
+            active: c.active_source.clone(),
+            requests_enabled: c.requests.enabled,
+            nowplaying_file: c.nowplaying_file.clone(),
+            enabled: SOURCES.iter().map(|(k, _)| (k.to_string(), c.source_enabled(k))).collect(),
+        }
+    }
 }
 
 type Shared = Arc<App>;
 
 impl App {
-    /// Aktuelle Jellyfin-Sitzung holen oder neu verbinden.
-    async fn session(&self) -> Result<Session, String> {
-        if let Some(s) = self.session.read().await.clone() {
-            return Ok(s);
-        }
-        self.reconnect().await
+    fn active(&self) -> String {
+        self.quick.lock().unwrap().active.clone()
     }
 
-    async fn reconnect(&self) -> Result<Session, String> {
+    fn is_system(&self) -> bool {
+        self.active() == "system"
+    }
+
+    async fn refresh_quick(&self) {
+        let c = self.cfg.read().await;
+        *self.quick.lock().unwrap() = Quick::from(&c);
+        *self.sys.filter.lock().unwrap() = c.system.app_filter.clone();
+    }
+
+    /// Verbindung zu einer Bibliotheksquelle holen (aus dem Cache oder neu verbinden)
+    async fn backend(&self, key: &str) -> Result<Backend, String> {
+        if let Some(b) = self.backends.read().await.get(key).cloned() {
+            return Ok(b);
+        }
+        self.reconnect(key).await
+    }
+
+    async fn reconnect(&self, key: &str) -> Result<Backend, String> {
         let cfg = self.cfg.read().await.clone();
-        let result = jellyfin::connect(&self.http, &cfg).await;
-        let out = match result {
-            Ok(s) => {
-                *self.session.write().await = Some(s.clone());
-                let mut st = self.status.lock().unwrap();
-                st.connected = true;
-                st.configured = true;
-                st.user = cfg.username.clone();
-                st.message = format!("Verbunden mit {}", s.base);
-                Ok(s)
-            }
-            Err(e) => {
-                *self.session.write().await = None;
-                let msg = format!("{e:#}");
-                let mut st = self.status.lock().unwrap();
-                st.connected = false;
-                st.configured = cfg.is_configured();
-                st.message = msg.clone();
-                Err(msg)
-            }
+        let res = if !cfg.source_enabled(key) {
+            Err(format!("{} ist in den Einstellungen nicht aktiviert.", source_name(key)))
+        } else {
+            sources::connect(&self.http, &cfg, key).await.map_err(|e| format!("{e:#}"))
         };
+        let status = match &res {
+            Ok(_) => SourceStatus { connected: true, message: "Verbunden".into() },
+            Err(e) => SourceStatus { connected: false, message: e.clone() },
+        };
+        match &res {
+            Ok(b) => {
+                self.backends.write().await.insert(key.to_string(), b.clone());
+            }
+            Err(_) => {
+                self.backends.write().await.remove(key);
+            }
+        }
+        self.status.lock().unwrap().insert(key.to_string(), status);
         self.broadcast(false);
-        out
+        let _ = self.tx.send(("sources", "{}".into()));
+        res
+    }
+
+    /// Bei Fehlern (z. B. abgelaufene Anmeldung) Cache leeren, damit neu verbunden wird
+    async fn forget(&self, key: &str) {
+        self.backends.write().await.remove(key);
+    }
+
+    async fn set_source(&self, key: &str) -> Result<(), String> {
+        if !SOURCES.iter().any(|(k, _)| *k == key) {
+            return Err("Unbekannte Quelle".into());
+        }
+        {
+            let mut c = self.cfg.write().await;
+            if !c.source_enabled(key) {
+                return Err(format!("{} ist nicht aktiviert.", source_name(key)));
+            }
+            c.active_source = key.to_string();
+            c.save();
+        }
+        self.refresh_quick().await;
+        let system = key == "system";
+        self.sys.active.store(system, Ordering::Relaxed);
+        if system {
+            self.with_player(|p| p.playing = false);
+        }
+        self.broadcast(true);
+        let _ = self.tx.send(("sources", "{}".into()));
+        if !system {
+            let _ = self.backend(key).await;
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    async fn set_requests(&self, on: bool) {
+        {
+            let mut c = self.cfg.write().await;
+            c.requests.enabled = on;
+            c.save();
+        }
+        self.refresh_quick().await;
+        self.broadcast(false);
+    }
+
+    fn with_player<R>(&self, f: impl FnOnce(&mut Player) -> R) -> R {
+        let mut p = self.player.lock().unwrap();
+        let r = f(&mut p);
+        p.updated = now_ms();
+        r
+    }
+
+    fn state_json(&self) -> String {
+        let q = self.quick.lock().unwrap().clone();
+        let st = self.status.lock().unwrap().get(&q.active).cloned().unwrap_or_default();
+        let p = self.player.lock().unwrap();
+        let mut v = json!({
+            "mode": if q.active == "system" { "system" } else { "library" },
+            "source": q.active,
+            "source_name": source_name(&q.active),
+            "connected": st.connected,
+            "status": st.message,
+            "configured": q.enabled.iter().any(|(k, e)| *e && k != "system"),
+            "requests_enabled": q.requests_enabled,
+            "current": p.current(),
+            "next": p.next_track(),
+            "index": p.index,
+            "queue_len": p.queue.len(),
+            "playing": p.playing,
+            "position": p.position,
+            "duration": p.duration,
+            "volume": p.volume,
+            "shuffle": p.shuffle,
+            "repeat": p.repeat,
+            "seek_seq": p.seek_seq,
+            "seek_to": p.seek_to,
+            "load_seq": p.load_seq,
+            "updated": p.updated as u64,
+            "app": Value::Null,
+        });
+        drop(p);
+        if q.active == "system" {
+            let snap = self.sys.snapshot.lock().unwrap().clone();
+            let available = SystemMedia::available();
+            v["connected"] = json!(available);
+            v["status"] = json!(match (&snap, available) {
+                (_, false) => "Windows-Medien gibt es nur unter Windows.".to_string(),
+                (Some(s), _) => format!("Liest Wiedergabe von {}", s.app),
+                (None, _) => "Keine Wiedergabe gefunden – starte Musik in Spotify, Amazon Music, dem Browser …".to_string(),
+            });
+            v["next"] = Value::Null;
+            v["queue_len"] = json!(0);
+            v["index"] = Value::Null;
+            match snap {
+                Some(s) => {
+                    v["current"] = json!({
+                        "source": "system",
+                        "id": format!("sys{}", s.track_seq),
+                        "title": s.title,
+                        "artist": s.artist,
+                        "album": s.album,
+                        "duration": s.duration,
+                        "image": if s.has_thumb { Some(format!("/img/system/current?v={}", s.track_seq)) } else { None },
+                        "stream": "",
+                        "requested_by": Value::Null,
+                    });
+                    v["playing"] = json!(s.playing);
+                    v["position"] = json!(s.position);
+                    v["duration"] = json!(s.duration);
+                    v["load_seq"] = json!(s.track_seq);
+                    v["updated"] = json!(now_ms() as u64);
+                    v["app"] = json!(s.app);
+                }
+                None => {
+                    v["current"] = Value::Null;
+                    v["playing"] = json!(false);
+                }
+            }
+        }
+        v.to_string()
     }
 
     fn broadcast(&self, with_queue: bool) {
-        let status = self.status.lock().unwrap().clone();
-        let (state, queue, np) = {
-            let p = self.player.lock().unwrap();
-            let np = p
-                .current()
-                .map(|t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.artist, t.title) })
-                .unwrap_or_default();
-            (p.state_json(&status), with_queue.then(|| p.queue_json()), np)
-        };
+        let state = self.state_json();
+        let np = serde_json::from_str::<Value>(&state)
+            .ok()
+            .and_then(|v| {
+                let c = v.get("current")?;
+                let t = c.get("title")?.as_str()?.to_string();
+                let a = c.get("artist").and_then(Value::as_str).unwrap_or("").to_string();
+                Some(if a.is_empty() { t } else { format!("{a} – {t}") })
+            })
+            .unwrap_or_default();
         let _ = self.tx.send(("state", state));
-        if let Some(q) = queue {
+        if with_queue {
+            let q = serde_json::to_string(&self.player.lock().unwrap().queue).unwrap_or_else(|_| "[]".into());
             let _ = self.tx.send(("queue", q));
         }
         self.write_nowplaying(np);
@@ -275,19 +278,11 @@ impl App {
             return;
         }
         *last = np.clone();
-        let file = self.cfg.try_read().map(|c| c.nowplaying_file.clone()).unwrap_or_default();
+        let file = self.quick.lock().unwrap().nowplaying_file.clone();
         if file.trim().is_empty() {
             return;
         }
-        let path = config::app_dir().join(file.trim());
-        let _ = std::fs::write(path, np);
-    }
-
-    fn with_player<R>(&self, f: impl FnOnce(&mut Player) -> R) -> R {
-        let mut p = self.player.lock().unwrap();
-        let r = f(&mut p);
-        p.updated = now_ms();
-        r
+        let _ = std::fs::write(config::app_dir().join(file.trim()), np);
     }
 }
 
@@ -312,19 +307,35 @@ fn main() {
 
     let (tx, _) = broadcast::channel(256);
     let http = reqwest::Client::builder()
-        .user_agent(format!("{}/{}", jellyfin::CLIENT_NAME, env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("{}/{}", sources::mediabrowser::CLIENT_NAME, env!("CARGO_PKG_VERSION")))
         .build()
         .expect("HTTP-Client");
 
+    // Windows-Medien meldet Änderungen über diesen Rückruf; die App wird erst danach angelegt.
+    let app_cell: Arc<std::sync::OnceLock<Shared>> = Arc::new(std::sync::OnceLock::new());
+    let cell = app_cell.clone();
+    let sys = system_media::start(
+        cfg.system.app_filter.clone(),
+        Arc::new(move || {
+            if let Some(a) = cell.get() {
+                a.broadcast(false);
+            }
+        }),
+    );
+    sys.active.store(cfg.active_source == "system", Ordering::Relaxed);
+
     let app: Shared = Arc::new(App {
         player: Mutex::new(Player::new(cfg.volume.clamp(0.0, 1.0))),
-        status: Mutex::new(AppStatus { configured: cfg.is_configured(), ..Default::default() }),
+        quick: Mutex::new(Quick::from(&cfg)),
         cfg: RwLock::new(cfg.clone()),
-        session: RwLock::new(None),
+        backends: RwLock::new(HashMap::new()),
+        status: Mutex::new(HashMap::new()),
         tx,
         http,
         last_np: Mutex::new("\u{0}".into()),
+        sys,
     });
+    let _ = app_cell.set(app.clone());
 
     let router = Router::new()
         .route("/", get(|| async { Html(CONTROL_HTML) }))
@@ -332,30 +343,40 @@ fn main() {
         .route("/overlay", get(|| async { Html(OVERLAY_HTML) }))
         .route("/events", get(events))
         .route("/api/config", get(get_config).post(save_config))
+        .route("/api/sources", get(list_sources))
+        .route("/api/source", post(select_source))
+        .route("/api/test", post(test_source))
+        .route("/api/plex/pin", post(plex_pin))
+        .route("/api/plex/pin/{id}", get(plex_pin_check))
         .route("/api/browse", get(browse))
         .route("/api/tracks", get(tracks))
         .route("/api/queue", post(enqueue))
         .route("/api/cmd", post(command))
         .route("/api/player", post(player_event))
-        .route("/stream/{id}", get(stream_audio))
-        .route("/img/{id}", get(image))
+        .route("/stream/{source}/{id}", get(stream_audio))
+        .route("/img/{source}/{id}", get(image))
         .route("/nowplaying.txt", get(nowplaying_txt))
+        .route("/sb/request", get(sb_request))
         .with_state(app.clone());
 
     println!("Jellyfin Stream Music v{}", env!("CARGO_PKG_VERSION"));
     println!("Steuerung (Browser / OBS-Dock): {base}/");
     println!("Audio-Quelle für OBS:           {base}/player");
     println!("Now-Playing-Overlay für OBS:    {base}/overlay");
+    println!("Songwunsch (Streamer.bot):      {base}/sb/request?q=%rawInputUrlEncoded%&user=%user%");
     println!("Konfiguration:                  {}", config::config_path().display());
 
-    if cfg.is_configured() {
-        let a = app.clone();
-        rt.spawn(async move {
-            match a.reconnect().await {
-                Ok(s) => println!("Mit Jellyfin verbunden: {}", s.base),
-                Err(e) => eprintln!("Jellyfin: {e}"),
-            }
-        });
+    if cfg.is_configured() || cfg.active_source == "system" {
+        // Alle eingerichteten Server im Hintergrund verbinden (für Status-Anzeige und schnellen Wechsel)
+        for (key, _) in SOURCES.iter().filter(|(k, _)| *k != "system" && cfg.source_ready(k)) {
+            let a = app.clone();
+            rt.spawn(async move {
+                match a.reconnect(key).await {
+                    Ok(_) => println!("Mit {} verbunden", source_name(key)),
+                    Err(e) => eprintln!("{}: {e}", source_name(key)),
+                }
+            });
+        }
     } else {
         open_browser(&format!("{base}/#settings"));
     }
@@ -368,11 +389,36 @@ fn main() {
 
     // Windows: kein Konsolenfenster, stattdessen Tray-Symbol (blockiert bis „Beenden“).
     #[cfg(windows)]
-    tray::run(&base);
+    {
+        let h = rt.handle().clone();
+        let (a1, a2, a3) = (app.clone(), app.clone(), app.clone());
+        let h2 = h.clone();
+        tray::run(
+            &base,
+            tray::Hooks {
+                state: Box::new(move || {
+                    let q = a1.quick.lock().unwrap().clone();
+                    tray::TrayState {
+                        sources: SOURCES
+                            .iter()
+                            .map(|(k, n)| (k.to_string(), n.to_string(), q.enabled.iter().any(|(kk, e)| kk == k && *e)))
+                            .collect(),
+                        active: q.active,
+                        requests: q.requests_enabled,
+                    }
+                }),
+                set_source: Box::new(move |k: String| {
+                    let _ = h.block_on(a2.set_source(&k));
+                }),
+                set_requests: Box::new(move |on: bool| h2.block_on(a3.set_requests(on))),
+            },
+        );
+    }
 
     // Andere Systeme: im Terminal laufen lassen, Strg+C beendet.
     #[cfg(not(windows))]
     {
+        let _ = &app;
         println!("Zum Beenden Strg+C drücken.");
         let _ = rt.block_on(tokio::signal::ctrl_c());
     }
@@ -396,133 +442,238 @@ pub(crate) fn open_browser(url: &str) {
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
+fn err(status: StatusCode, msg: impl Into<String>) -> Response {
+    (status, Json(json!({ "ok": false, "message": msg.into() }))).into_response()
+}
+
 // ---------------------------------------------------------------- Live-Updates (SSE)
 
 async fn events(State(app): State<Shared>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let rx = app.tx.subscribe();
-    let status = app.status.lock().unwrap().clone();
-    let init = {
-        let p = app.player.lock().unwrap();
-        vec![
-            Event::default().event("state").data(p.state_json(&status)),
-            Event::default().event("queue").data(p.queue_json()),
-        ]
-    };
+    let queue = serde_json::to_string(&app.player.lock().unwrap().queue).unwrap_or_else(|_| "[]".into());
+    let init = vec![Event::default().event("state").data(app.state_json()), Event::default().event("queue").data(queue)];
     let live = BroadcastStream::new(rx)
         .filter_map(|r| async move { r.ok().map(|(name, data)| Event::default().event(name).data(data)) });
     let s = stream::iter(init).chain(live).map(Ok);
     Sse::new(s).keep_alive(KeepAlive::default())
 }
 
-// ---------------------------------------------------------------- Einstellungen
+// ---------------------------------------------------------------- Einstellungen & Quellen
 
-async fn get_config(State(app): State<Shared>) -> Json<serde_json::Value> {
-    let c = app.cfg.read().await;
+/// Passwörter/Tokens werden nicht ausgeliefert, nur ob sie gesetzt sind.
+async fn get_config(State(app): State<Shared>) -> Json<Value> {
+    let c = app.cfg.read().await.clone();
+    let mb = |m: &config::MbConfig| {
+        json!({ "enabled": m.enabled, "url": m.url, "username": m.username, "has_password": !m.password.is_empty(), "api_key": m.api_key })
+    };
     Json(json!({
-        "jellyfin_url": c.jellyfin_url,
-        "username": c.username,
-        "has_password": !c.password.is_empty(),
-        "api_key": c.api_key,
-        "port": c.port,
-        "bind": c.bind,
-        "max_bitrate_kbps": c.max_bitrate_kbps,
-        "nowplaying_file": c.nowplaying_file,
+        "general": {
+            "port": c.port, "bind": c.bind, "max_bitrate_kbps": c.max_bitrate_kbps, "nowplaying_file": c.nowplaying_file,
+        },
+        "jellyfin": mb(&c.jellyfin),
+        "emby": mb(&c.emby),
+        "plex": { "enabled": c.plex.enabled, "url": c.plex.url, "has_token": !c.plex.token.is_empty(), "library": c.plex.library },
+        "subsonic": { "enabled": c.subsonic.enabled, "url": c.subsonic.url, "username": c.subsonic.username, "has_password": !c.subsonic.password.is_empty() },
+        "system": { "enabled": c.system.enabled, "app_filter": c.system.app_filter, "available": SystemMedia::available() },
+        "requests": c.requests,
         "config_path": config::config_path().display().to_string(),
     }))
 }
 
 #[derive(Deserialize)]
-struct ConfigIn {
-    jellyfin_url: String,
-    username: String,
-    #[serde(default)]
-    password: String,
-    #[serde(default)]
-    api_key: String,
+struct GeneralIn {
     port: Option<u16>,
     bind: Option<String>,
     max_bitrate_kbps: Option<u32>,
     nowplaying_file: Option<String>,
 }
 
-async fn save_config(State(app): State<Shared>, Json(input): Json<ConfigIn>) -> Json<serde_json::Value> {
-    let restart_needed;
+#[derive(Deserialize, Default)]
+struct ConfigIn {
+    general: Option<GeneralIn>,
+    jellyfin: Option<config::MbConfig>,
+    emby: Option<config::MbConfig>,
+    plex: Option<config::PlexConfig>,
+    subsonic: Option<config::SubsonicConfig>,
+    system: Option<config::SystemConfig>,
+    requests: Option<config::RequestConfig>,
+}
+
+fn keep_secret(new: &mut String, old: &str) {
+    if new.is_empty() {
+        *new = old.to_string();
+    }
+}
+
+async fn save_config(State(app): State<Shared>, Json(input): Json<ConfigIn>) -> Json<Value> {
+    let mut restart = false;
+    let mut test: Option<&'static str> = None;
     {
         let mut c = app.cfg.write().await;
-        c.jellyfin_url = input.jellyfin_url.trim().to_string();
-        c.username = input.username.trim().to_string();
-        if !input.password.is_empty() {
-            c.password = input.password;
+        if let Some(g) = input.general {
+            if let Some(p) = g.port {
+                restart |= p != c.port;
+                c.port = p;
+            }
+            if let Some(b) = g.bind {
+                restart |= b != c.bind;
+                c.bind = b;
+            }
+            if let Some(b) = g.max_bitrate_kbps {
+                c.max_bitrate_kbps = b.clamp(64, 3200);
+            }
+            if let Some(f) = g.nowplaying_file {
+                c.nowplaying_file = f.trim().to_string();
+            }
         }
-        c.api_key = input.api_key.trim().to_string();
-        let port = input.port.unwrap_or(c.port);
-        let bind = input.bind.unwrap_or_else(|| c.bind.clone());
-        restart_needed = port != c.port || bind != c.bind;
-        c.port = port;
-        c.bind = bind;
-        if let Some(b) = input.max_bitrate_kbps {
-            c.max_bitrate_kbps = b.clamp(64, 3200);
+        if let Some(mut j) = input.jellyfin {
+            keep_secret(&mut j.password, &c.jellyfin.password);
+            c.jellyfin = j;
+            test = Some("jellyfin");
         }
-        if let Some(f) = input.nowplaying_file {
-            c.nowplaying_file = f.trim().to_string();
+        if let Some(mut j) = input.emby {
+            keep_secret(&mut j.password, &c.emby.password);
+            c.emby = j;
+            test = Some("emby");
+        }
+        if let Some(mut p) = input.plex {
+            keep_secret(&mut p.token, &c.plex.token);
+            c.plex = p;
+            test = Some("plex");
+        }
+        if let Some(mut s) = input.subsonic {
+            keep_secret(&mut s.password, &c.subsonic.password);
+            c.subsonic = s;
+            test = Some("subsonic");
+        }
+        if let Some(s) = input.system {
+            c.system = s;
+        }
+        if let Some(mut r) = input.requests {
+            r.blocklist = r.blocklist.into_iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect();
+            c.requests = r;
+        }
+        // Aktive Quelle deaktiviert? → auf eine andere aktivierte umschalten
+        if !c.source_enabled(&c.active_source) {
+            if let Some((k, _)) = SOURCES.iter().find(|(k, _)| c.source_enabled(k)) {
+                c.active_source = k.to_string();
+            }
         }
         c.save();
     }
+    app.refresh_quick().await;
+    app.sys.active.store(app.is_system(), Ordering::Relaxed);
     *app.last_np.lock().unwrap() = "\u{0}".into();
-    let res = app.reconnect().await;
-    let mut msg = match &res {
-        Ok(_) => "Gespeichert und mit Jellyfin verbunden ✔".to_string(),
-        Err(e) => format!("Gespeichert, aber Verbindung fehlgeschlagen: {e}"),
-    };
-    if restart_needed {
+
+    let mut ok = true;
+    let mut msg = "Gespeichert ✔".to_string();
+    if let Some(key) = test {
+        app.forget(key).await;
+        let enabled = app.cfg.read().await.source_enabled(key);
+        if enabled {
+            match app.reconnect(key).await {
+                Ok(_) => msg = format!("Gespeichert und mit {} verbunden ✔", source_name(key)),
+                Err(e) => {
+                    ok = false;
+                    msg = format!("Gespeichert, aber Verbindung fehlgeschlagen: {e}");
+                }
+            }
+        }
+    }
+    if restart {
         msg.push_str(" – Port/Adresse gilt nach Neustart des Programms.");
     }
-    Json(json!({ "ok": res.is_ok(), "message": msg }))
+    app.broadcast(false);
+    let _ = app.tx.send(("sources", "{}".into()));
+    Json(json!({ "ok": ok, "message": msg }))
+}
+
+async fn list_sources(State(app): State<Shared>) -> Json<Value> {
+    let cfg = app.cfg.read().await.clone();
+    let status = app.status.lock().unwrap().clone();
+    let backends = app.backends.read().await;
+    let list: Vec<Value> = SOURCES
+        .iter()
+        .map(|(k, n)| {
+            let st = status.get(*k).cloned().unwrap_or_default();
+            let mix = backends.get(*k).map(|b| b.caps().mix).unwrap_or(*k != "plex");
+            json!({
+                "key": k, "name": n,
+                "enabled": cfg.source_enabled(k),
+                "ready": cfg.source_ready(k),
+                "connected": if *k == "system" { SystemMedia::available() } else { st.connected },
+                "message": st.message,
+                "active": cfg.active_source == *k,
+                "library": *k != "system",
+                "mix": mix,
+            })
+        })
+        .collect();
+    Json(json!({ "sources": list, "active": cfg.active_source }))
+}
+
+#[derive(Deserialize)]
+struct KeyIn {
+    key: String,
+}
+
+async fn select_source(State(app): State<Shared>, Json(k): Json<KeyIn>) -> Response {
+    match app.set_source(&k.key).await {
+        Ok(_) => Json(json!({ "ok": true, "message": format!("Quelle: {}", source_name(&k.key)) })).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn test_source(State(app): State<Shared>, Json(k): Json<KeyIn>) -> Json<Value> {
+    if k.key == "system" {
+        return Json(json!({ "ok": SystemMedia::available(), "message": if SystemMedia::available() { "Windows-Medien verfügbar ✔" } else { "Nur unter Windows verfügbar" } }));
+    }
+    app.forget(&k.key).await;
+    match app.reconnect(&k.key).await {
+        Ok(_) => Json(json!({ "ok": true, "message": format!("Verbindung zu {} klappt ✔", source_name(&k.key)) })),
+        Err(e) => Json(json!({ "ok": false, "message": e })),
+    }
+}
+
+async fn plex_pin(State(app): State<Shared>) -> Response {
+    let cid = app.cfg.read().await.device_id.clone();
+    match sources::plex::create_pin(&app.http, &cid).await {
+        Ok((pin, url)) => Json(json!({ "ok": true, "id": pin.id, "url": url })).into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, format!("{e:#}")),
+    }
+}
+
+async fn plex_pin_check(State(app): State<Shared>, Path(id): Path<i64>) -> Response {
+    let cid = app.cfg.read().await.device_id.clone();
+    let token = match sources::plex::check_pin(&app.http, &cid, id).await {
+        Ok(Some(t)) => t,
+        Ok(None) => return Json(json!({ "done": false })).into_response(),
+        Err(e) => return err(StatusCode::BAD_GATEWAY, format!("{e:#}")),
+    };
+    let server = sources::plex::find_server(&app.http, &cid, &token).await.ok().flatten();
+    {
+        let mut c = app.cfg.write().await;
+        c.plex.token = token;
+        c.plex.enabled = true;
+        if c.plex.url.trim().is_empty() {
+            if let Some((_, url)) = &server {
+                c.plex.url = url.clone();
+            }
+        }
+        c.save();
+    }
+    app.refresh_quick().await;
+    app.forget("plex").await;
+    let res = app.reconnect("plex").await;
+    let msg = match (&res, &server) {
+        (Ok(_), Some((name, _))) => format!("Bei Plex angemeldet und mit „{name}“ verbunden ✔"),
+        (Ok(_), None) => "Bei Plex angemeldet und verbunden ✔".to_string(),
+        (Err(e), _) => format!("Bei Plex angemeldet, aber Verbindung fehlgeschlagen: {e}"),
+    };
+    Json(json!({ "done": true, "ok": res.is_ok(), "message": msg })).into_response()
 }
 
 // ---------------------------------------------------------------- Bibliothek durchsuchen
-
-#[derive(Serialize)]
-struct BrowseItem {
-    id: String,
-    kind: String,
-    name: String,
-    subtitle: String,
-    image: Option<String>,
-    duration: f64,
-}
-
-impl From<&Item> for BrowseItem {
-    fn from(i: &Item) -> Self {
-        let subtitle = match i.kind() {
-            "Audio" => {
-                let a = i.artist();
-                match &i.album {
-                    Some(al) if !al.is_empty() => format!("{a} · {al}"),
-                    _ => a,
-                }
-            }
-            "MusicAlbum" => {
-                let a = i.artist();
-                match i.production_year {
-                    Some(y) => format!("{a} · {y}"),
-                    None => a,
-                }
-            }
-            "Playlist" => i.child_count.map(|c| format!("{c} Titel")).unwrap_or_else(|| "Playlist".into()),
-            "MusicArtist" => "Künstler".into(),
-            _ => String::new(),
-        };
-        BrowseItem {
-            id: i.id.clone(),
-            kind: i.kind().to_string(),
-            name: i.name(),
-            subtitle,
-            image: i.image_id(),
-            duration: i.duration_secs(),
-        }
-    }
-}
 
 #[derive(Deserialize)]
 struct BrowseQuery {
@@ -533,73 +684,24 @@ struct BrowseQuery {
     start: u32,
 }
 
-fn err(status: StatusCode, msg: impl Into<String>) -> Response {
-    (status, Json(json!({ "ok": false, "message": msg.into() }))).into_response()
+async fn active_backend(app: &App) -> Result<(String, Backend), Response> {
+    let key = app.active();
+    if key == "system" {
+        return Err(err(StatusCode::BAD_REQUEST, "Im Modus „Windows-Medien“ gibt es keine Bibliothek."));
+    }
+    app.backend(&key).await.map(|b| (key, b)).map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))
 }
 
 async fn browse(State(app): State<Shared>, Query(q): Query<BrowseQuery>) -> Response {
-    let s = match app.session().await {
-        Ok(s) => s,
-        Err(e) => return err(StatusCode::SERVICE_UNAVAILABLE, e),
+    let (key, b) = match active_backend(&app).await {
+        Ok(x) => x,
+        Err(r) => return r,
     };
-    let start = q.start.to_string();
-    let page = "100".to_string();
-    let (path, params): (&str, Vec<(&str, String)>) = match q.view.as_str() {
-        "albums" => (
-            "/Items",
-            vec![
-                ("includeItemTypes", "MusicAlbum".into()),
-                ("recursive", "true".into()),
-                ("sortBy", "SortName".into()),
-                ("startIndex", start),
-                ("limit", page),
-            ],
-        ),
-        "recent" => (
-            "/Items",
-            vec![
-                ("includeItemTypes", "MusicAlbum".into()),
-                ("recursive", "true".into()),
-                ("sortBy", "DateCreated".into()),
-                ("sortOrder", "Descending".into()),
-                ("startIndex", start),
-                ("limit", page),
-            ],
-        ),
-        "artists" => (
-            "/Artists/AlbumArtists",
-            vec![("sortBy", "SortName".into()), ("startIndex", start), ("limit", page)],
-        ),
-        "playlists" => (
-            "/Items",
-            vec![
-                ("includeItemTypes", "Playlist".into()),
-                ("recursive", "true".into()),
-                ("sortBy", "SortName".into()),
-                ("fields", "ChildCount".into()),
-                ("startIndex", start),
-                ("limit", page),
-            ],
-        ),
-        "search" => {
-            if q.q.trim().is_empty() {
-                return Json(json!({ "items": [], "total": 0 })).into_response();
-            }
-            (
-                "/Items",
-                vec![
-                    ("searchTerm", q.q.trim().to_string()),
-                    ("includeItemTypes", "MusicArtist,MusicAlbum,Playlist,Audio".into()),
-                    ("recursive", "true".into()),
-                    ("limit", "80".into()),
-                ],
-            )
-        }
-        _ => return err(StatusCode::BAD_REQUEST, "unbekannte Ansicht"),
-    };
-    match s.items(&app.http, path, &params).await {
-        Ok((items, total)) => {
-            let mut list: Vec<BrowseItem> = items.iter().map(BrowseItem::from).collect();
+    if q.view == "search" && q.q.trim().is_empty() {
+        return Json(json!({ "items": [], "total": 0 })).into_response();
+    }
+    match b.browse(&app.http, &q.view, &q.q, q.start).await {
+        Ok((mut items, total)) => {
             if q.view == "search" {
                 let order = |k: &str| match k {
                     "MusicArtist" => 0,
@@ -607,66 +709,29 @@ async fn browse(State(app): State<Shared>, Query(q): Query<BrowseQuery>) -> Resp
                     "Playlist" => 2,
                     _ => 3,
                 };
-                list.sort_by_key(|i| order(&i.kind));
+                items.sort_by_key(|i: &BrowseItem| order(&i.kind));
             }
-            Json(json!({ "items": list, "total": total })).into_response()
+            Json(json!({ "items": items, "total": total })).into_response()
         }
-        Err(e) => err(StatusCode::BAD_GATEWAY, format!("Jellyfin-Fehler: {e:#}")),
+        Err(e) => {
+            app.forget(&key).await;
+            err(StatusCode::BAD_GATEWAY, format!("{}-Fehler: {e:#}", source_name(&key)))
+        }
     }
 }
 
-/// Titel zu einem Element auflösen (Album, Künstler, Playlist, Einzeltitel, Mix, Zufall).
 async fn resolve(app: &App, kind: &str, id: &str) -> Result<Vec<Track>, String> {
-    let s = app.session().await?;
-    let id = id.to_string();
-    let res = match kind {
-        "Audio" => s.items(&app.http, "/Items", &[("ids", id)]).await,
-        "MusicAlbum" => {
-            s.items(
-                &app.http,
-                "/Items",
-                &[
-                    ("parentId", id),
-                    ("includeItemTypes", "Audio".into()),
-                    ("recursive", "true".into()),
-                    ("sortBy", "ParentIndexNumber,IndexNumber,SortName".into()),
-                ],
-            )
-            .await
+    let key = app.active();
+    if key == "system" {
+        return Err("Im Modus „Windows-Medien“ gibt es keine Bibliothek.".into());
+    }
+    let b = app.backend(&key).await?;
+    match b.resolve(&app.http, kind, id).await {
+        Ok(t) => Ok(t),
+        Err(e) => {
+            app.forget(&key).await;
+            Err(format!("{}-Fehler: {e:#}", source_name(&key)))
         }
-        "MusicArtist" => {
-            s.items(
-                &app.http,
-                "/Items",
-                &[
-                    ("artistIds", id),
-                    ("includeItemTypes", "Audio".into()),
-                    ("recursive", "true".into()),
-                    ("sortBy", "ProductionYear,Album,ParentIndexNumber,IndexNumber,SortName".into()),
-                ],
-            )
-            .await
-        }
-        "Playlist" => s.items(&app.http, &format!("/Playlists/{id}/Items"), &[]).await,
-        "mix" => s.items(&app.http, &format!("/Items/{id}/InstantMix"), &[("limit", "100".into())]).await,
-        "random" => {
-            s.items(
-                &app.http,
-                "/Items",
-                &[
-                    ("includeItemTypes", "Audio".into()),
-                    ("recursive", "true".into()),
-                    ("sortBy", "Random".into()),
-                    ("limit", "200".into()),
-                ],
-            )
-            .await
-        }
-        _ => return Err("unbekannter Typ".into()),
-    };
-    match res {
-        Ok((items, _)) => Ok(items.iter().filter(|i| i.kind() == "Audio").map(Track::from).collect()),
-        Err(e) => Err(format!("Jellyfin-Fehler: {e:#}")),
     }
 }
 
@@ -734,7 +799,11 @@ async fn enqueue(State(app): State<Shared>, Json(input): Json<EnqueueIn>) -> Res
                 let at = p.index.map(|i| i + 1).unwrap_or(p.queue.len());
                 p.queue.splice(at..at, tracks);
                 p.start(at);
-                if n == 1 { "Wird jetzt gespielt".to_string() } else { format!("{n} Titel werden jetzt gespielt") }
+                if n == 1 {
+                    "Wird jetzt gespielt".to_string()
+                } else {
+                    format!("{n} Titel werden jetzt gespielt")
+                }
             }
             _ => {
                 p.queue = tracks;
@@ -755,6 +824,27 @@ struct CmdIn {
 
 async fn command(State(app): State<Shared>, Json(c): Json<CmdIn>) -> Response {
     let v = c.value.unwrap_or(0.0);
+
+    // Windows-Medien: Befehle an die jeweilige App weiterreichen
+    if app.is_system() {
+        let cmd = match c.action.as_str() {
+            "toggle" => Some(SysCmd::Toggle),
+            "play" => Some(SysCmd::Play),
+            "pause" => Some(SysCmd::Pause),
+            "next" => Some(SysCmd::Next),
+            "prev" => Some(SysCmd::Prev),
+            "seek" => Some(SysCmd::Seek(v)),
+            _ => None,
+        };
+        if let Some(cmd) = cmd {
+            app.sys.send(cmd);
+            return Json(json!({ "ok": true })).into_response();
+        }
+        if c.action != "volume" {
+            return Json(json!({ "ok": false, "message": "Im Modus „Windows-Medien“ nicht verfügbar" })).into_response();
+        }
+    }
+
     let mut queue_changed = false;
     let mut save_volume = None;
     app.with_player(|p| match c.action.as_str() {
@@ -858,9 +948,12 @@ struct PlayerEvt {
 }
 
 async fn player_event(State(app): State<Shared>, Json(e): Json<PlayerEvt>) -> Response {
-    let changed = app.with_player(|p| {
+    if app.is_system() {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    let (changed, queue_changed) = app.with_player(|p| {
         if e.load_seq != p.load_seq || p.index.is_none() {
-            return false; // veraltete Meldung
+            return (false, false); // veraltete Meldung
         }
         match e.event.as_str() {
             "progress" => {
@@ -873,11 +966,12 @@ async fn player_event(State(app): State<Shared>, Json(e): Json<PlayerEvt>) -> Re
                 if let Some(d) = e.duration.filter(|d| d.is_finite() && *d > 0.0) {
                     p.duration = d;
                 }
-                true
+                (true, false)
             }
             "ended" => {
+                // Gespielte Wünsche verlieren die Markierung nicht – sie zählen aber nicht mehr als „offen“.
                 p.next(true);
-                true
+                (true, true)
             }
             "error" => {
                 p.error_streak += 1;
@@ -887,15 +981,88 @@ async fn player_event(State(app): State<Shared>, Json(e): Json<PlayerEvt>) -> Re
                     p.error_streak = 0;
                     p.stop();
                 }
-                true
+                (true, true)
             }
-            _ => false,
+            _ => (false, false),
         }
     });
     if changed {
-        app.broadcast(false);
+        app.broadcast(queue_changed);
     }
     StatusCode::NO_CONTENT.into_response()
+}
+
+// ---------------------------------------------------------------- Songwünsche (Streamer.bot)
+
+#[derive(Deserialize)]
+struct SbRequest {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    user: String,
+    #[serde(default)]
+    token: String,
+}
+
+fn text(s: impl Into<String>) -> Response {
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], s.into()).into_response()
+}
+
+/// GET /sb/request?q=%rawInputUrlEncoded%&user=%user%
+/// Antwortet immer mit Klartext für den Chat; Fehler beginnen mit „FEHLER:“ (für Rückerstattung in Streamer.bot).
+async fn sb_request(State(app): State<Shared>, Query(r): Query<SbRequest>) -> Response {
+    let rc = app.cfg.read().await.requests.clone();
+    if !rc.token.is_empty() && r.token != rc.token {
+        return text("FEHLER: Falscher Schlüssel.");
+    }
+    if !rc.enabled {
+        return text("FEHLER: Songwünsche sind gerade ausgeschaltet.");
+    }
+    let query = r.q.trim().trim_matches('"').trim();
+    let user = r.user.trim().trim_start_matches('@');
+    if query.is_empty() {
+        return text("FEHLER: Bitte Titel (und Interpret) angeben, z. B. „Africa - Toto“.");
+    }
+    if app.is_system() {
+        return text("FEHLER: Songwünsche gehen gerade nicht (Musik läuft über eine externe App).");
+    }
+    let key = app.active();
+    let b = match app.backend(&key).await {
+        Ok(b) => b,
+        Err(e) => return text(format!("FEHLER: Musikserver nicht erreichbar ({e}).")),
+    };
+    // Mehrere Suchvarianten, Treffer zusammenführen
+    let mut candidates: Vec<Track> = vec![];
+    for v in requests::search_variants(query) {
+        match b.search_tracks(&app.http, &v).await {
+            Ok(list) => {
+                for t in list {
+                    if !candidates.iter().any(|c| c.id == t.id) {
+                        candidates.push(t);
+                    }
+                }
+            }
+            Err(e) => {
+                app.forget(&key).await;
+                return text(format!("FEHLER: Suche fehlgeschlagen ({e})."));
+            }
+        }
+        if candidates.len() >= 60 {
+            break;
+        }
+    }
+    let track = match requests::pick(&rc, query, candidates) {
+        Ok(t) => t,
+        Err(e) => return text(format!("FEHLER: {e}")),
+    };
+    let res = app.with_player(|p| requests::enqueue(&rc, p, track, user));
+    match res {
+        Ok(msg) => {
+            app.broadcast(true);
+            text(msg)
+        }
+        Err(e) => text(format!("FEHLER: {e}")),
+    }
 }
 
 // ---------------------------------------------------------------- Audio- & Bild-Proxy
@@ -919,41 +1086,35 @@ fn proxy_response(resp: reqwest::Response) -> Response {
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-async fn stream_audio(State(app): State<Shared>, Path(id): Path<String>, headers: HeaderMap) -> Response {
-    let s = match app.session().await {
-        Ok(s) => s,
+async fn stream_audio(State(app): State<Shared>, Path((source, id)): Path<(String, String)>, headers: HeaderMap) -> Response {
+    let b = match app.backend(&source).await {
+        Ok(b) => b,
         Err(e) => return err(StatusCode::SERVICE_UNAVAILABLE, e),
     };
-    let bitrate = (app.cfg.read().await.max_bitrate_kbps as u64 * 1000).to_string();
-    // Container, die der Chromium in OBS sicher direkt abspielt – alles andere wird zu MP3 transkodiert.
-    let mut req = s.get(&app.http, &format!("/Audio/{id}/universal")).query(&[
-        ("userId", s.user_id.as_str()),
-        ("deviceId", s.device_id.as_str()),
-        ("api_key", s.token.as_str()),
-        ("container", "mp3,flac,ogg,oga,opus,webm,wav"),
-        ("audioCodec", "mp3"),
-        ("transcodingContainer", "mp3"),
-        ("transcodingProtocol", "http"),
-        ("maxStreamingBitrate", bitrate.as_str()),
-    ]);
-    if let Some(r) = headers.get(header::RANGE) {
-        req = req.header(header::RANGE, r);
-    }
-    match req.send().await {
-        Ok(resp) => proxy_response(resp),
-        Err(e) => err(StatusCode::BAD_GATEWAY, format!("Stream-Fehler: {e}")),
+    let bitrate = app.cfg.read().await.max_bitrate_kbps;
+    match b.stream(&app.http, &id, headers.get(header::RANGE).cloned(), bitrate).await {
+        Ok(resp) => {
+            if resp.status().as_u16() == 401 {
+                app.forget(&source).await;
+            }
+            proxy_response(resp)
+        }
+        Err(e) => err(StatusCode::BAD_GATEWAY, format!("Stream-Fehler: {e:#}")),
     }
 }
 
-async fn image(State(app): State<Shared>, Path(id): Path<String>) -> Response {
-    let s = match app.session().await {
-        Ok(s) => s,
+async fn image(State(app): State<Shared>, Path((source, id)): Path<(String, String)>) -> Response {
+    if source == "system" {
+        return match app.sys.thumb.lock().unwrap().clone() {
+            Some((ct, bytes)) => ([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "no-cache".to_string())], bytes).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
+    let b = match app.backend(&source).await {
+        Ok(b) => b,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    let req = s
-        .get(&app.http, &format!("/Items/{id}/Images/Primary"))
-        .query(&[("maxHeight", "500"), ("quality", "90")]);
-    match req.send().await {
+    match b.image(&app.http, &id).await {
         Ok(resp) if resp.status().is_success() => {
             let mut r = proxy_response(resp);
             r.headers_mut()
@@ -965,6 +1126,5 @@ async fn image(State(app): State<Shared>, Path(id): Path<String>) -> Response {
 }
 
 async fn nowplaying_txt(State(app): State<Shared>) -> Response {
-    let np = app.last_np.lock().unwrap().clone().replace('\u{0}', "");
-    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], np).into_response()
+    text(app.last_np.lock().unwrap().clone().replace('\u{0}', ""))
 }

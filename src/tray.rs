@@ -1,25 +1,52 @@
-//! Tray-Symbol für Windows: Linksklick öffnet die Steuerung, Rechtsklick zeigt das Menü.
+//! Tray-Symbol für Windows: Linksklick öffnet die Steuerung, Rechtsklick zeigt das Menü
+//! (Quelle umschalten, Songwünsche an/aus, Einstellungen, Beenden).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tray_icon::{
-    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
     Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE};
 
 use crate::open_browser;
 
+pub struct TrayState {
+    /// (Schlüssel, Anzeigename, aktiviert)
+    pub sources: Vec<(String, String, bool)>,
+    pub active: String,
+    pub requests: bool,
+}
+
+pub struct Hooks {
+    pub state: Box<dyn Fn() -> TrayState>,
+    pub set_source: Box<dyn Fn(String)>,
+    pub set_requests: Box<dyn Fn(bool)>,
+}
+
 /// Läuft auf dem Hauptthread, bis „Beenden“ gewählt wird.
-pub fn run(base: &str) {
+pub fn run(base: &str, hooks: Hooks) {
+    let st = (hooks.state)();
     let menu = Menu::new();
     let open = MenuItem::new("Steuerung öffnen", true, None);
     let overlay = MenuItem::new("Overlay-Vorschau", true, None);
     let player = MenuItem::new("Player im Browser öffnen", true, None);
-    let config = MenuItem::new("Ordner mit config.toml öffnen", true, None);
+    let source_menu = Submenu::new("Quelle", true);
+    let source_items: Vec<(String, CheckMenuItem)> = st
+        .sources
+        .iter()
+        .map(|(k, n, en)| (k.clone(), CheckMenuItem::new(n, *en, *k == st.active, None)))
+        .collect();
+    for (_, item) in &source_items {
+        let _ = source_menu.append(item);
+    }
+    let requests = CheckMenuItem::new("Songwünsche aktiv", true, st.requests, None);
+    let settings = MenuItem::new("Einstellungen …", true, None);
+    let folder = MenuItem::new("Ordner mit config.toml öffnen", true, None);
     let quit = MenuItem::new("Beenden", true, None);
     let sep1 = PredefinedMenuItem::separator();
     let sep2 = PredefinedMenuItem::separator();
-    let _ = menu.append_items(&[&open, &overlay, &player, &sep1, &config, &sep2, &quit]);
+    let sep3 = PredefinedMenuItem::separator();
+    let _ = menu.append_items(&[&open, &overlay, &player, &sep1, &source_menu, &requests, &sep2, &settings, &folder, &sep3, &quit]);
 
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
@@ -38,8 +65,19 @@ pub fn run(base: &str) {
         }
     };
 
+    // Häkchen an den aktuellen Zustand anpassen (Änderungen können auch aus der Weboberfläche kommen)
+    let sync = |st: &TrayState| {
+        for (k, item) in &source_items {
+            let en = st.sources.iter().any(|(kk, _, e)| kk == k && *e);
+            item.set_enabled(en);
+            item.set_checked(*k == st.active);
+        }
+        requests.set_checked(st.requests);
+    };
+
     let menu_rx = MenuEvent::receiver();
     let tray_rx = TrayIconEvent::receiver();
+    let mut last_sync = Instant::now();
     loop {
         // Windows-Nachrichten verarbeiten, damit Tray und Menü reagieren
         unsafe {
@@ -57,10 +95,18 @@ pub fn run(base: &str) {
                 open_browser(&format!("{base}/overlay?hide=0"));
             } else if ev.id == *player.id() {
                 open_browser(&format!("{base}/player"));
-            } else if ev.id == *config.id() {
+            } else if ev.id == *settings.id() {
+                open_browser(&format!("{base}/#settings"));
+            } else if ev.id == *folder.id() {
                 let _ = std::process::Command::new("explorer").arg(crate::config::app_dir()).spawn();
+            } else if ev.id == *requests.id() {
+                (hooks.set_requests)(requests.is_checked());
+                sync(&(hooks.state)());
             } else if ev.id == *quit.id() {
                 return;
+            } else if let Some((k, _)) = source_items.iter().find(|(_, item)| ev.id == *item.id()) {
+                (hooks.set_source)(k.clone());
+                sync(&(hooks.state)());
             }
         }
 
@@ -68,6 +114,11 @@ pub fn run(base: &str) {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
                 open_browser(&format!("{base}/"));
             }
+        }
+
+        if last_sync.elapsed() > Duration::from_secs(1) {
+            last_sync = Instant::now();
+            sync(&(hooks.state)());
         }
 
         std::thread::sleep(Duration::from_millis(30));

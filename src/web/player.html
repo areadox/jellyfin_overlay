@@ -39,7 +39,7 @@ document.getElementById('unlock').onclick = () => { hint.style.display = 'none';
 function apply(s) {
   st = s;
   a.volume = Math.max(0, Math.min(1, s.volume));
-  if (!s.current) {
+  if (!s.current || !s.current.stream) {
     if (loadSeq !== s.load_seq) { a.pause(); a.removeAttribute('src'); a.load(); }
     loadSeq = s.load_seq; seekSeq = s.seek_seq;
     info.textContent = '';
@@ -50,7 +50,7 @@ function apply(s) {
     loadSeq = s.load_seq; seekSeq = s.seek_seq;
     // Nach Neuladen der Seite mitten im Titel an der letzten Position weitermachen
     pendingResume = firstLoad && s.position > 2 ? s.position : null;
-    a.src = '/stream/' + encodeURIComponent(s.current.id);
+    a.src = s.current.stream;
     info.textContent = s.current.artist + ' – ' + s.current.title;
   }
   if (s.seek_seq !== seekSeq) {

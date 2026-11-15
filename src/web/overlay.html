@@ -14,6 +14,7 @@
     scale=1.2       Größe
     align=right     rechtsbündig (für die rechte Bildschirmseite)
     label=Musik     eigener Text statt „Jetzt läuft“
+    req=0           „Wunsch von …“ nicht anzeigen
 -->
 <style>
   :root { --accent: #9146ff; --accent-60: rgba(145,70,255,.6); --accent-45: rgba(145,70,255,.45); --accent-light: #c8a3ff; --bg: .72; --scale: 1; }
@@ -55,6 +56,8 @@
   .bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.12); margin-top: 10px; overflow: hidden; }
   .bar div { height: 100%; width: 0; border-radius: 3px; background: linear-gradient(90deg, var(--accent), var(--accent-light)); }
   .times { display: flex; justify-content: space-between; font-size: 11px; opacity: .65; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .req { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--accent-45); }
+  .nobar .bar, .nobar .times { display: none; }
   .next { font-size: 12px; opacity: .6; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fade { animation: fadeIn .6s ease; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
@@ -67,6 +70,7 @@
     <div class="label"><span class="eq"><i></i><i></i><i></i><i></i></span><span id="label">Jetzt läuft</span></div>
     <div class="title-box" id="titleBox"><span class="title" id="title"></span></div>
     <div class="artist" id="artist"></div>
+    <div class="req" id="req" style="display:none"></div>
     <div class="bar"><div id="prog"></div></div>
     <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
     <div class="next" id="next" style="display:none"></div>
@@ -91,6 +95,7 @@ if (P.get('label')) document.getElementById('label').textContent = P.get('label'
 if (P.get('cover') === '0') document.getElementById('coverBox').style.display = 'none';
 const hideWhenIdle = P.get('hide') !== '0';
 const showNext = P.get('next') === '1';
+const showReq = P.get('req') !== '0';
 
 const $ = id => document.getElementById(id);
 let st = null, shownId = null, recvAt = 0;
@@ -101,8 +106,10 @@ function setTrack(t) {
   $('title').textContent = t.title;
   $('artist').textContent = [t.artist, t.album].filter(Boolean).join(' · ');
   const img = $('cover');
-  if (t.image) { img.style.opacity = 0; img.onload = () => img.style.opacity = 1; img.onerror = () => img.style.opacity = 0; img.src = '/img/' + encodeURIComponent(t.image); }
+  if (t.image) { img.style.opacity = 0; img.onload = () => img.style.opacity = 1; img.onerror = () => img.style.opacity = 0; img.src = t.image; }
   else { img.removeAttribute('src'); img.style.opacity = 0; }
+  const rq = $('req');
+  if (showReq && t.requested_by) { rq.textContent = '🎤 Wunsch von ' + t.requested_by; rq.style.display = ''; } else rq.style.display = 'none';
   const m = $('meta'); m.classList.remove('fade'); void m.offsetWidth; m.classList.add('fade');
   requestAnimationFrame(marquee);
 }
@@ -123,6 +130,7 @@ function render() {
   const key = st.current.id + ':' + st.load_seq;
   if (key !== shownId) { shownId = key; setTrack(st.current); }
   wrap.classList.toggle('paused', !st.playing);
+  wrap.classList.toggle('nobar', !(st.duration || st.current.duration));
   wrap.classList.toggle('hidden', hideWhenIdle && !st.playing);
   if (showNext && st.next && st.repeat !== 'one') { $('next').style.display = ''; $('next').textContent = 'Als Nächstes: ' + st.next.artist + ' – ' + st.next.title; }
   else $('next').style.display = 'none';
