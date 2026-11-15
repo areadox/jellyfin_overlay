@@ -67,6 +67,9 @@
   .hint { color: var(--muted); font-size: 12px; }
   .opts { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; font-size: 13px; }
   .opts label { display: flex; gap: 6px; align-items: center; color: var(--text); }
+  select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+  .urlrow select { flex: 1 1 0; width: 0; }
+  .urlrow { min-width: 0; max-width: 100%; }
   select, textarea { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 7px 9px; font: inherit; }
   textarea { width: 100%; min-height: 80px; resize: vertical; }
   .srcbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
@@ -607,7 +610,8 @@ async function loadApps(sel) {
   for (const a of r.apps) {
     const sel_ = filter && a.id.includes(filter);
     if (sel_) found = true;
-    const what = a.title ? ` – ${a.artist ? a.artist + ' – ' : ''}${a.title}` : '';
+    const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+    const what = a.title ? ' – ' + cut(`${a.artist ? a.artist + ' – ' : ''}${a.title}`, 40) : '';
     opts.push(`<option value="${esc(a.id)}" ${sel_ ? 'selected' : ''}>${a.playing ? '▶ ' : '❚❚ '}${esc(a.name)}${esc(what)}</option>`);
   }
   if (!found) opts.push(`<option value="${esc(r.filter)}" selected>${esc(r.filter)} (läuft gerade nicht)</option>`);
