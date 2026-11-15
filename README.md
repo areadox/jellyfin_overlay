@@ -67,7 +67,11 @@ Einrichtung:
 2. In den Einstellungen im Reiter **🎚 OBS-Ton** Port und Passwort eintragen und **Verbinden & Quellen laden** klicken.
 3. Jede Quelle zuordnen (🎵 Musikserver / 🪟 Windows-Medien / nicht steuern), **automatisch umschalten** anhaken, speichern.
 
+Optional schaltet **Audioüberwachung mit umschalten** auch das Monitoring um. Die aktive Quelle steht dann auf „Überwachen und ausgeben“ (du hörst sie selbst), die inaktive auf „Überwachung aus“.
+
 Das Umschalten passiert beim Quellenwechsel in der Steuerung oder im Tray sowie einmal beim Programmstart.
+
+Beim Wechsel auf Windows-Medien hält der Musikserver-Player an und merkt sich, ob er lief. Beim Zurückwechseln spielt er an derselben Stelle weiter, aber nur, wenn er vorher lief.
 
 ## Songwünsche über Streamer.bot (Kanalpunkte)
 
@@ -134,6 +138,7 @@ port = 4455
 password = ""
 server_sources = []         # z. B. ["Musik Player"]
 app_sources = []            # z. B. ["Spotify Ton"]
+switch_monitoring = false   # Audioüberwachung mit umschalten
 
 [requests]
 enabled = true

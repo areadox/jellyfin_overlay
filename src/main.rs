@@ -64,6 +64,8 @@ pub struct App {
     sys: Arc<SystemMedia>,
     /// Kopie der wichtigsten Einstellungen für synchrone Zugriffe (Tray, broadcast)
     quick: Mutex<Quick>,
+    /// Lief der Musikserver-Player, bevor auf Windows-Medien gewechselt wurde?
+    resume_server: Mutex<bool>,
 }
 
 #[derive(Clone)]
@@ -152,11 +154,23 @@ impl App {
             c.active_source = key.to_string();
             c.save();
         }
+        let was_system = self.is_system();
         self.refresh_quick().await;
         let system = key == "system";
         self.sys.active.store(system, Ordering::Relaxed);
-        if system {
-            self.with_player(|p| p.playing = false);
+        if system && !was_system {
+            // Musikserver-Player anhalten und merken, ob er lief
+            let was_playing = self.with_player(|p| std::mem::replace(&mut p.playing, false));
+            *self.resume_server.lock().unwrap() = was_playing;
+        } else if !system && was_system {
+            // Zurück zum Musikserver: weiterspielen, wenn er vorher lief
+            if std::mem::take(&mut *self.resume_server.lock().unwrap()) {
+                self.with_player(|p| {
+                    if p.index.is_some() {
+                        p.playing = true;
+                    }
+                });
+            }
         }
         self.broadcast(true);
         let _ = self.tx.send(("sources", "{}".into()));
@@ -353,6 +367,7 @@ fn main() {
         http,
         last_np: Mutex::new("\u{0}".into()),
         sys,
+        resume_server: Mutex::new(false),
     });
     let _ = app_cell.set(app.clone());
 
@@ -507,7 +522,7 @@ async fn get_config(State(app): State<Shared>) -> Json<Value> {
         "subsonic": { "enabled": c.subsonic.enabled, "url": c.subsonic.url, "username": c.subsonic.username, "has_password": !c.subsonic.password.is_empty() },
         "system": { "enabled": c.system.enabled, "app_filter": c.system.app_filter, "available": SystemMedia::available() },
         "requests": c.requests,
-        "obs": { "enabled": c.obs.enabled, "host": c.obs.host, "port": c.obs.port, "has_password": !c.obs.password.is_empty(), "server_sources": c.obs.server_sources, "app_sources": c.obs.app_sources },
+        "obs": { "enabled": c.obs.enabled, "host": c.obs.host, "port": c.obs.port, "has_password": !c.obs.password.is_empty(), "server_sources": c.obs.server_sources, "app_sources": c.obs.app_sources, "switch_monitoring": c.obs.switch_monitoring },
         "config_path": config::config_path().display().to_string(),
     }))
 }

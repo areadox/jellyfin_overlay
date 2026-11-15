@@ -137,7 +137,13 @@ pub async fn apply(cfg: &ObsConfig, system: bool) -> Result<String> {
         .map(|n| (n, system))
         .chain(cfg.app_sources.iter().map(|n| (n, !system)))
     {
-        match request(&mut ws, "SetInputMute", json!({ "inputName": name, "inputMuted": muted })).await {
+        let mut res = request(&mut ws, "SetInputMute", json!({ "inputName": name, "inputMuted": muted })).await;
+        if res.is_ok() && cfg.switch_monitoring {
+            // aktive Quelle: „Überwachen und ausgeben“, inaktive: „Überwachung aus“
+            let monitor = if muted { "OBS_MONITORING_TYPE_NONE" } else { "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT" };
+            res = request(&mut ws, "SetInputAudioMonitorType", json!({ "inputName": name, "monitorType": monitor })).await;
+        }
+        match res {
             Ok(_) => done += 1,
             Err(e) => errors.push(format!("„{name}“: {e}")),
         }
@@ -147,8 +153,9 @@ pub async fn apply(cfg: &ObsConfig, system: bool) -> Result<String> {
         bail!("{}", errors.join("; "));
     }
     Ok(format!(
-        "OBS: {} – {done} Quelle{} umgeschaltet",
+        "OBS: {}{} – {done} Quelle{} umgeschaltet",
         if system { "App-Ton an, Player stumm" } else { "Player an, App-Ton stumm" },
+        if cfg.switch_monitoring { " (inkl. Überwachung)" } else { "" },
         if done == 1 { "" } else { "n" }
     ))
 }

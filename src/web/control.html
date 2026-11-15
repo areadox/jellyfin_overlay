@@ -611,6 +611,8 @@ function renderObs(m) {
     </ol>
     <div class="form">
       <label class="switch"><input type="checkbox" id="oEn" ${o.enabled ? 'checked' : ''}> automatisch umschalten</label>
+      <label class="switch"><input type="checkbox" id="oMon" ${o.switch_monitoring ? 'checked' : ''}> Audioüberwachung mit umschalten</label>
+      <div class="hint" style="margin-top:-6px">Aktive Quelle: „Überwachen und ausgeben“ (du hörst sie), inaktive: „Überwachung aus“.</div>
       <div class="opts">
         <label>Adresse <input type="text" id="oHost" style="width:130px" value="${esc(o.host)}"></label>
         <label>Port <input type="number" id="oPort" style="width:90px" value="${o.port}"></label>
@@ -646,7 +648,7 @@ function renderObs(m) {
     } catch (err) { toast(err.message); }
     b.disabled = false; b.textContent = '🔌 Verbinden & Quellen laden';
   };
-  const save = () => saveSection({ obs: { enabled: chk('oEn'), host: val('oHost'), port: +val('oPort'), password: val('oPw'), server_sources: o.server_sources, app_sources: o.app_sources } });
+  const save = () => saveSection({ obs: { enabled: chk('oEn'), host: val('oHost'), port: +val('oPort'), password: val('oPw'), server_sources: o.server_sources, app_sources: o.app_sources, switch_monitoring: chk('oMon') } });
   $('#oSave').onclick = async e => { await save(); };
   $('#oApply').onclick = async () => { await save(); try { const r = await api('/api/obs/apply', {}); toast(r.message); } catch (err) { toast(err.message); } };
 }

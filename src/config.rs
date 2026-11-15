@@ -59,11 +59,13 @@ pub struct ObsConfig {
     pub server_sources: Vec<String>,
     /// OBS-Quellen, die bei Windows-Medien hörbar sind (Anwendungsaudioaufnahmen)
     pub app_sources: Vec<String>,
+    /// Audioüberwachung (Monitoring) mit umschalten: aktive Quellen „Überwachen und ausgeben“, inaktive „Überwachung aus“
+    pub switch_monitoring: bool,
 }
 
 impl Default for ObsConfig {
     fn default() -> Self {
-        Self { enabled: false, host: "127.0.0.1".into(), port: 4455, password: String::new(), server_sources: vec![], app_sources: vec![] }
+        Self { enabled: false, host: "127.0.0.1".into(), port: 4455, password: String::new(), server_sources: vec![], app_sources: vec![], switch_monitoring: false }
     }
 }
 
