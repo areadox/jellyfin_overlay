@@ -346,6 +346,7 @@ fn main() {
         .route("/api/sources", get(list_sources))
         .route("/api/source", post(select_source))
         .route("/api/test", post(test_source))
+        .route("/api/system/apps", get(system_apps))
         .route("/api/plex/pin", post(plex_pin))
         .route("/api/plex/pin/{id}", get(plex_pin_check))
         .route("/api/browse", get(browse))
@@ -633,6 +634,20 @@ async fn test_source(State(app): State<Shared>, Json(k): Json<KeyIn>) -> Json<Va
         Ok(_) => Json(json!({ "ok": true, "message": format!("Verbindung zu {} klappt ✔", source_name(&k.key)) })),
         Err(e) => Json(json!({ "ok": false, "message": e })),
     }
+}
+
+/// Laufende Medien-Apps für das Auswahlmenü (Windows-Medien)
+async fn system_apps(State(app): State<Shared>) -> Json<Value> {
+    let first = app.sys.apps_wanted_until.load(Ordering::Relaxed) < now_ms() as i64;
+    app.sys.want_apps();
+    if first && SystemMedia::available() {
+        // dem Abfrage-Thread kurz Zeit geben, die Liste zu füllen
+        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    }
+    let apps = app.sys.apps.lock().unwrap().clone();
+    let filter = app.cfg.read().await.system.app_filter.clone();
+    let current = app.sys.snapshot.lock().unwrap().as_ref().map(|s| s.app.clone());
+    Json(json!({ "available": SystemMedia::available(), "apps": apps, "filter": filter, "current": current }))
 }
 
 async fn plex_pin(State(app): State<Shared>) -> Response {

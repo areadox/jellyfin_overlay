@@ -279,11 +279,17 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setView
 function renderQueue() {
   const m = $('#main');
   if (isSystem()) {
-    m.innerHTML = `<div class="card"><h4>Modus „Windows-Medien“</h4>
+    if ($('#sysCard')) { $('#sysStatus').textContent = st.status || ''; return; }
+    m.innerHTML = `<div class="card" id="sysCard"><h4>Modus „Windows-Medien“</h4>
+      <div class="urlrow" style="margin:6px 0 10px"><select id="sysApp" style="flex:1"></select><button id="sysRefresh" title="Liste aktualisieren">⟳</button></div>
       <div class="hint">Das Overlay zeigt, was gerade in einer anderen App läuft (Spotify, Amazon Music, Browser …). Play/Pause und Weiter steuern diese App.
       Den Ton holst du in OBS über eine <b>Anwendungsaudioaufnahme</b> der jeweiligen App – die Player-Quelle bleibt in diesem Modus stumm.
       Bibliothek, Warteschlange und Songwünsche gibt es nur mit einem Musikserver (Quelle oben umschalten).</div>
-      <p class="hint" style="margin-bottom:0">${esc(st.status || '')}</p></div>`;
+      <p class="hint" style="margin-bottom:0" id="sysStatus">${esc(st.status || '')}</p></div>`;
+    const sel = $('#sysApp');
+    loadApps(sel);
+    $('#sysRefresh').onclick = () => loadApps(sel);
+    sel.onchange = () => setAppFilter(sel.value);
     return;
   }
   const cur = st ? st.index : null;
@@ -533,9 +539,13 @@ function renderSettingsBody() {
       Suche, Warteschlange und Songwünsche gibt es in diesem Modus nicht.${c.available ? '' : '<br><b>Nur unter Windows verfügbar.</b>'}</div>
       <div class="form">
         <label class="switch"><input type="checkbox" id="fEn" ${c.enabled ? 'checked' : ''}> aktiviert (als Quelle auswählbar)</label>
-        <label><span>Nur diese App verwenden (optional, Teil des Namens, z. B. <code>spotify</code>, <code>amazon</code>, <code>chrome</code>)</span><input type="text" id="fApp" value="${esc(c.app_filter)}" placeholder="leer = was Windows als aktuell meldet"></label>
+        <label><span>Welche App soll angezeigt werden?</span>
+          <div class="urlrow" style="margin:0"><select id="fApp" style="flex:1"></select><button id="fAppRefresh" title="Liste aktualisieren">⟳</button></div></label>
+        <div class="hint">Die Liste zeigt alle Apps, die gerade bei Windows als Medienwiedergabe angemeldet sind. Fehlt eine App, kurz darin abspielen und ⟳ drücken.</div>
         <div><button class="primary" id="fSave">Speichern</button> <button id="fUse">Jetzt als Quelle verwenden</button></div>
       </div></div>`;
+    loadApps($('#fApp'));
+    $('#fAppRefresh').onclick = e => { e.preventDefault(); loadApps($('#fApp')); };
     $('#fSave').onclick = e => saveSection({ system: { enabled: chk('fEn'), app_filter: val('fApp') } }, e.target);
     $('#fUse').onclick = async () => { try { await api('/api/config', { system: { enabled: true, app_filter: val('fApp') } }); const r = await api('/api/source', { key: 'system' }); toast(r.message); cfg = await api('/api/config'); } catch (e) { toast(e.message); } };
   } else if (k === 'requests') {
@@ -581,6 +591,35 @@ function renderSettingsBody() {
     };
   }
   copyRows(m);
+}
+
+// ---------- Windows-Medien: Auswahl der App
+async function loadApps(sel) {
+  if (!sel) return;
+  const keep = sel.value;
+  sel.innerHTML = '<option>Lade …</option>'; sel.disabled = true;
+  let r;
+  try { r = await api('/api/system/apps'); } catch (e) { sel.innerHTML = `<option>${esc(e.message)}</option>`; return; }
+  if (!r.available) { sel.innerHTML = '<option value="">Nur unter Windows verfügbar</option>'; return; }
+  const filter = (r.filter || '').toLowerCase();
+  const opts = [`<option value="">Automatisch (was Windows als aktuell meldet${r.current && !filter ? ': ' + esc(r.current) : ''})</option>`];
+  let found = !filter;
+  for (const a of r.apps) {
+    const sel_ = filter && a.id.includes(filter);
+    if (sel_) found = true;
+    const what = a.title ? ` – ${a.artist ? a.artist + ' – ' : ''}${a.title}` : '';
+    opts.push(`<option value="${esc(a.id)}" ${sel_ ? 'selected' : ''}>${a.playing ? '▶ ' : '❚❚ '}${esc(a.name)}${esc(what)}</option>`);
+  }
+  if (!found) opts.push(`<option value="${esc(r.filter)}" selected>${esc(r.filter)} (läuft gerade nicht)</option>`);
+  if (!r.apps.length) opts.push('<option disabled>– keine Medien-App aktiv –</option>');
+  sel.innerHTML = opts.join(''); sel.disabled = false;
+  if (keep && [...sel.options].some(o => o.value === keep) && sel.id !== 'sysApp') sel.value = keep;
+}
+async function setAppFilter(v) {
+  try {
+    await api('/api/config', { system: { enabled: true, app_filter: v } });
+    toast(v ? 'App ausgewählt' : 'Automatische Auswahl');
+  } catch (e) { toast(e.message); }
 }
 
 async function plexLogin() {

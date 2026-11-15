@@ -21,6 +21,17 @@ pub struct Snapshot {
     pub has_thumb: bool,
 }
 
+/// Eine App, die gerade bei Windows als Medienwiedergabe angemeldet ist
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct AppInfo {
+    /// Windows-App-ID in Kleinbuchstaben (wird als Filter gespeichert)
+    pub id: String,
+    pub name: String,
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+}
+
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub enum Cmd {
@@ -37,12 +48,25 @@ pub struct SystemMedia {
     pub snapshot: Mutex<Option<Snapshot>>,
     pub thumb: Mutex<Option<(String, Vec<u8>)>>,
     pub filter: Mutex<String>,
+    /// Liste der laufenden Medien-Apps (wird aktualisiert, solange jemand danach fragt)
+    pub apps: Mutex<Vec<AppInfo>>,
+    /// Bis wann die App-Liste aktualisiert werden soll (Unix-ms)
+    pub apps_wanted_until: std::sync::atomic::AtomicI64,
     tx: Mutex<Option<mpsc::Sender<Cmd>>>,
 }
 
 impl SystemMedia {
     pub fn available() -> bool {
         cfg!(windows)
+    }
+
+    /// App-Liste anfordern (der Abfrage-Thread aktualisiert sie dann für 15 s)
+    pub fn want_apps(&self) {
+        let until = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64 + 15_000)
+            .unwrap_or(0);
+        self.apps_wanted_until.store(until, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn send(&self, c: Cmd) {
@@ -59,6 +83,8 @@ pub fn start(filter: String, on_change: Arc<dyn Fn() + Send + Sync>) -> Arc<Syst
         snapshot: Mutex::new(None),
         thumb: Mutex::new(None),
         filter: Mutex::new(filter),
+        apps: Mutex::new(vec![]),
+        apps_wanted_until: std::sync::atomic::AtomicI64::new(0),
         tx: Mutex::new(None),
     });
     #[cfg(windows)]
@@ -114,12 +140,67 @@ mod imp {
         None
     }
 
-    fn app_name(id: &str) -> String {
-        // z. B. "Spotify.exe", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Chrome"
+    pub(super) fn app_name(id: &str) -> String {
+        // Bekannte Apps mit freundlichem Namen
+        let l = id.to_lowercase();
+        for (needle, name) in [
+            ("spotify", "Spotify"),
+            ("amazon", "Amazon Music"),
+            ("applemusic", "Apple Music"),
+            ("itunes", "iTunes"),
+            ("tidal", "TIDAL"),
+            ("deezer", "Deezer"),
+            ("youtube", "YouTube Music"),
+            ("zunemusic", "Windows Media Player"),
+            ("msedge", "Microsoft Edge"),
+            ("chrome", "Google Chrome"),
+            ("firefox", "Firefox"),
+            ("opera", "Opera"),
+            ("brave", "Brave"),
+            ("vivaldi", "Vivaldi"),
+            ("vlc", "VLC"),
+            ("foobar", "foobar2000"),
+            ("musicbee", "MusicBee"),
+            ("aimp", "AIMP"),
+            ("winamp", "Winamp"),
+            ("jellyfin", "Jellyfin"),
+            ("plexamp", "Plexamp"),
+            ("plex", "Plex"),
+        ] {
+            if l.contains(needle) {
+                return name.to_string();
+            }
+        }
+        // sonst z. B. "Spotify.exe", "Firma.App_xyz!App", "C:\...\player.exe"
         let s = id.rsplit('!').next().unwrap_or(id);
         let s = s.trim_end_matches(".exe").trim_end_matches(".EXE");
         let s = s.rsplit('\\').next().unwrap_or(s);
         s.to_string()
+    }
+
+    fn list_apps(mgr: &Manager) -> Vec<AppInfo> {
+        let mut out: Vec<AppInfo> = vec![];
+        let Ok(list) = mgr.GetSessions() else { return out };
+        let n = list.Size().unwrap_or(0);
+        for i in 0..n {
+            let Ok(s) = list.GetAt(i) else { continue };
+            let raw = s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
+            if raw.is_empty() {
+                continue;
+            }
+            let id = raw.to_lowercase();
+            if out.iter().any(|a| a.id == id) {
+                continue;
+            }
+            let (title, artist) = s
+                .TryGetMediaPropertiesAsync()
+                .and_then(|o| o.join())
+                .map(|p| (p.Title().map(|h| h.to_string()).unwrap_or_default(), p.Artist().map(|h| h.to_string()).unwrap_or_default()))
+                .unwrap_or_default();
+            let playing = s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).map(|st| st == Status::Playing).unwrap_or(false);
+            out.push(AppInfo { name: app_name(&raw), id, title, artist, playing });
+        }
+        out
     }
 
     fn read_thumb(props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties) -> Option<(String, Vec<u8>)> {
@@ -157,10 +238,23 @@ mod imp {
         let mut seq: u64 = 0;
         let mut last_sent: Option<Snapshot> = None;
         let mut last_emit = Instant::now();
+        let mut last_apps = Instant::now() - Duration::from_secs(10);
 
         loop {
             // Befehle sofort abarbeiten, sonst alle 500 ms abfragen
             let cmd = rx.recv_timeout(Duration::from_millis(500)).ok();
+            let wanted = sm.apps_wanted_until.load(Ordering::Relaxed) > now_ms();
+            if wanted {
+                if mgr.is_none() {
+                    mgr = Manager::RequestAsync().and_then(|o| o.join()).ok();
+                }
+                if let Some(m) = mgr.as_ref() {
+                    if last_apps.elapsed() > Duration::from_millis(1500) {
+                        last_apps = Instant::now();
+                        *sm.apps.lock().unwrap() = list_apps(m);
+                    }
+                }
+            }
             if !sm.active.load(Ordering::Relaxed) {
                 if last_sent.is_some() {
                     last_sent = None;

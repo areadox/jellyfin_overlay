@@ -23,7 +23,7 @@ Ein einzelnes Programm (Rust, keine Installation nötig) startet im Tray und ste
 
 Jede Quelle hat in den Einstellungen einen eigenen Reiter. Die aktive Quelle wählst du oben in der Steuerung oder im Tray-Menü unter **Quelle**. Die Warteschlange darf Titel aus verschiedenen Servern mischen.
 
-**Windows-Medien** liest aus, was Windows als laufende Wiedergabe meldet. Den Ton nimmst du dabei in OBS per **Anwendungsaudioaufnahme** direkt von der App auf, die Player-Quelle bleibt stumm. Unter „Nur diese App verwenden“ kannst du z. B. `spotify` eintragen, damit nicht versehentlich ein YouTube-Tab angezeigt wird.
+**Windows-Medien** liest aus, was Windows als laufende Wiedergabe meldet. Den Ton nimmst du dabei in OBS per **Anwendungsaudioaufnahme** direkt von der App auf, die Player-Quelle bleibt stumm. Welche App angezeigt wird, wählst du per **Dropdown** aus den gerade laufenden Medien-Apps aus (Spotify, Amazon Music, Chrome …). Das geht in den Einstellungen und direkt in der Steuerung. So wird nicht versehentlich ein YouTube-Tab angezeigt. „Automatisch“ nimmt, was Windows als aktuell meldet.
 
 > Spotify und Amazon Music lassen sich nicht direkt als Bibliothek einbinden: Spotifys Entwicklerzugang erfordert Premium und ist stark eingeschränkt, und die Amazon-Music-API ist nur für freigegebene Partner zugänglich. Der Modus Windows-Medien deckt beide trotzdem für die Anzeige ab.
 
@@ -110,7 +110,7 @@ api_key = ""                # optional statt Passwort
 
 [system]
 enabled = true
-app_filter = ""             # z. B. "spotify"
+app_filter = ""             # App-ID aus dem Dropdown, leer = automatisch
 
 [requests]
 enabled = true
