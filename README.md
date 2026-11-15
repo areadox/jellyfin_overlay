@@ -37,6 +37,7 @@ Jede Quelle hat in den Einstellungen einen eigenen Reiter. Die aktive Quelle wä
 - **Songwünsche** über Kanalpunkte mit Limits, Sperrliste und „Wunsch von …“ im Overlay
 - `nowplaying.txt` („Interpret – Titel“) für eine OBS-Textquelle
 - Formate, die der OBS-Browser nicht direkt kann, transkodiert der Server automatisch zu MP3
+- schaltet beim Quellenwechsel den passenden Ton in OBS automatisch hörbar bzw. stumm
 - läuft unauffällig im Windows-Tray, ohne Konsolenfenster
 
 ## Einrichtung
@@ -53,6 +54,20 @@ Jede Quelle hat in den Einstellungen einen eigenen Reiter. Die aktive Quelle wä
 
 > Nur **eine** Player-Seite gleichzeitig öffnen, sonst läuft die Musik doppelt.
 > Ohne OBS kann `/player` auch in einem normalen Browser-Tab laufen (einmal „Audio aktivieren“ klicken).
+
+## OBS-Ton automatisch umschalten
+
+Damit beim Wechsel der Quelle immer nur der passende Ton im Stream ist, schaltet das Programm Audioquellen in OBS automatisch stumm bzw. hörbar. Dafür nutzt es die eingebaute WebSocket-Schnittstelle von OBS (ab OBS 28).
+
+- **Musikserver aktiv** (Jellyfin, Emby, Plex, Navidrome): Player-Browserquelle hörbar, App-Aufnahmen stumm
+- **Windows-Medien aktiv:** App-Aufnahmen (z. B. Anwendungsaudioaufnahme von Spotify) hörbar, Player stumm
+
+Einrichtung:
+1. OBS → **Werkzeuge → WebSocket-Servereinstellungen** → „WebSocket-Server aktivieren“, unter „Verbindungsinformationen anzeigen“ Port und Passwort ablesen.
+2. In den Einstellungen im Reiter **🎚 OBS-Ton** Port und Passwort eintragen und **Verbinden & Quellen laden** klicken.
+3. Jede Quelle zuordnen (🎵 Musikserver / 🪟 Windows-Medien / nicht steuern), **automatisch umschalten** anhaken, speichern.
+
+Das Umschalten passiert beim Quellenwechsel in der Steuerung oder im Tray sowie einmal beim Programmstart.
 
 ## Songwünsche über Streamer.bot (Kanalpunkte)
 
@@ -111,6 +126,14 @@ api_key = ""                # optional statt Passwort
 [system]
 enabled = true
 app_filter = ""             # App-ID aus dem Dropdown, leer = automatisch
+
+[obs]
+enabled = false
+host = "127.0.0.1"
+port = 4455
+password = ""
+server_sources = []         # z. B. ["Musik Player"]
+app_sources = []            # z. B. ["Spotify Ton"]
 
 [requests]
 enabled = true

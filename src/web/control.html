@@ -155,6 +155,7 @@ function connect() {
   es.addEventListener('state', e => { st = JSON.parse(e.data); recvAt = Date.now(); renderState(); });
   es.addEventListener('queue', e => { queue = JSON.parse(e.data); if (view === 'queue') renderQueue(); });
   es.addEventListener('sources', () => loadSources());
+  es.addEventListener('toast', e => { try { toast(JSON.parse(e.data)); } catch (err) {} });
   es.onerror = () => { es.close(); setTimeout(connect, 2000); };
 }
 
@@ -403,7 +404,7 @@ async function openDetail(kind, id, name) {
 let cfg = null;
 const SETTINGS_TABS = [
   ['general', 'Allgemein & OBS'], ['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['plex', 'Plex'],
-  ['subsonic', 'Navidrome / Subsonic'], ['system', 'Windows-Medien'], ['requests', '🎤 Songwünsche'],
+  ['subsonic', 'Navidrome / Subsonic'], ['system', 'Windows-Medien'], ['requests', '🎤 Songwünsche'], ['obs', '🎚 OBS-Ton'],
 ];
 async function renderSettings() {
   $('#main').innerHTML = '<div class="subtabs" id="sTabs"></div><div id="sBody"><div class="empty">Lade …</div></div>';
@@ -593,7 +594,61 @@ function renderSettingsBody() {
       toast(res);
     };
   }
+  else if (k === 'obs') renderObs(m);
   copyRows(m);
+}
+
+// ---------- OBS: Audioquellen automatisch stumm/hörbar schalten
+function renderObs(m) {
+  const o = cfg.obs;
+  m.innerHTML = `<div class="card"><h4>🎚 OBS-Ton automatisch umschalten</h4>
+    <div class="hint" style="margin-bottom:8px">Beim Wechsel der Quelle schaltet das Programm in OBS automatisch um:
+      <b>Musikserver aktiv</b> → Player-Quelle hörbar, App-Aufnahmen stumm · <b>Windows-Medien aktiv</b> → App-Aufnahmen hörbar, Player stumm.</div>
+    <ol class="steps" style="margin-bottom:10px">
+      <li>In OBS: <b>Werkzeuge → WebSocket-Servereinstellungen</b> → „WebSocket-Server aktivieren“ anhaken.</li>
+      <li>Dort „Verbindungsinformationen anzeigen“ → Port und Passwort hier eintragen.</li>
+      <li>„Verbinden &amp; Quellen laden“ klicken und zuordnen: Player-Browserquelle → 🎵 Musikserver, Anwendungsaudioaufnahme(n) → 🪟 Windows-Medien.</li>
+    </ol>
+    <div class="form">
+      <label class="switch"><input type="checkbox" id="oEn" ${o.enabled ? 'checked' : ''}> automatisch umschalten</label>
+      <div class="opts">
+        <label>Adresse <input type="text" id="oHost" style="width:130px" value="${esc(o.host)}"></label>
+        <label>Port <input type="number" id="oPort" style="width:90px" value="${o.port}"></label>
+      </div>
+      <label>Passwort<input type="password" id="oPw" placeholder="${o.has_password ? '•••••• (gespeichert – leer lassen zum Behalten)' : 'Server-Passwort aus OBS'}"></label>
+      <div><button id="oLoad">🔌 Verbinden &amp; Quellen laden</button></div>
+      <div id="oList" class="list"></div>
+      <div><button class="primary" id="oSave">Speichern</button> <button id="oApply">Jetzt anwenden</button></div>
+    </div></div>`;
+  const ROLE = { '': '– nicht steuern', server: '🎵 Musikserver', app: '🪟 Windows-Medien' };
+  let inputs = null;
+  const renderList = () => {
+    const box = $('#oList');
+    const known = inputs || [...o.server_sources.map(n => ({ name: n, kind_label: '' })), ...o.app_sources.map(n => ({ name: n, kind_label: '' }))];
+    if (!known.length) { box.innerHTML = '<div class="hint">Noch keine Quellen geladen.</div>'; return; }
+    box.innerHTML = known.map(i => {
+      const role = o.server_sources.includes(i.name) ? 'server' : o.app_sources.includes(i.name) ? 'app' : '';
+      return `<div class="row" style="cursor:default"><div class="tx"><b>${esc(i.name)}</b><span>${esc(i.kind_label || '')}</span></div>
+        <select data-n="${esc(i.name)}" style="width:165px;flex:none">${Object.entries(ROLE).map(([v, t]) => `<option value="${v}" ${v === role ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`;
+    }).join('');
+    box.querySelectorAll('select').forEach(sel => sel.onchange = () => {
+      const n = sel.dataset.n;
+      o.server_sources = o.server_sources.filter(x => x !== n); o.app_sources = o.app_sources.filter(x => x !== n);
+      if (sel.value === 'server') o.server_sources.push(n); else if (sel.value === 'app') o.app_sources.push(n);
+    });
+  };
+  renderList();
+  $('#oLoad').onclick = async e => {
+    const b = e.target; b.disabled = true; b.textContent = 'Verbinde …';
+    try {
+      const r = await api('/api/obs/inputs', { host: val('oHost'), port: +val('oPort'), password: val('oPw') });
+      if (!r.ok) toast(r.message); else { inputs = r.inputs; renderList(); toast(`${inputs.length} Quellen geladen`); }
+    } catch (err) { toast(err.message); }
+    b.disabled = false; b.textContent = '🔌 Verbinden & Quellen laden';
+  };
+  const save = () => saveSection({ obs: { enabled: chk('oEn'), host: val('oHost'), port: +val('oPort'), password: val('oPw'), server_sources: o.server_sources, app_sources: o.app_sources } });
+  $('#oSave').onclick = async e => { await save(); };
+  $('#oApply').onclick = async () => { await save(); try { const r = await api('/api/obs/apply', {}); toast(r.message); } catch (err) { toast(err.message); } };
 }
 
 // ---------- Windows-Medien: Auswahl der App

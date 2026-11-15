@@ -47,6 +47,26 @@ impl Default for SystemConfig {
     }
 }
 
+/// Automatisches Stummschalten in OBS über obs-websocket (OBS 28+)
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct ObsConfig {
+    pub enabled: bool,
+    pub host: String,
+    pub port: u16,
+    pub password: String,
+    /// OBS-Quellen, die bei Musikserver-Wiedergabe hörbar sind (die Player-Browserquelle)
+    pub server_sources: Vec<String>,
+    /// OBS-Quellen, die bei Windows-Medien hörbar sind (Anwendungsaudioaufnahmen)
+    pub app_sources: Vec<String>,
+}
+
+impl Default for ObsConfig {
+    fn default() -> Self {
+        Self { enabled: false, host: "127.0.0.1".into(), port: 4455, password: String::new(), server_sources: vec![], app_sources: vec![] }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct RequestConfig {
@@ -100,6 +120,7 @@ pub struct Config {
     pub subsonic: SubsonicConfig,
     pub system: SystemConfig,
     pub requests: RequestConfig,
+    pub obs: ObsConfig,
 }
 
 impl Default for Config {
@@ -122,6 +143,7 @@ impl Default for Config {
             subsonic: SubsonicConfig::default(),
             system: SystemConfig::default(),
             requests: RequestConfig::default(),
+            obs: ObsConfig::default(),
         }
     }
 }

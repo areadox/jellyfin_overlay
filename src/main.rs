@@ -6,6 +6,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod config;
+mod obs;
 mod player;
 mod requests;
 mod sources;
@@ -159,10 +160,28 @@ impl App {
         }
         self.broadcast(true);
         let _ = self.tx.send(("sources", "{}".into()));
+        self.obs_sync().await;
         if !system {
             let _ = self.backend(key).await;
         }
         Ok(())
+    }
+
+    /// OBS-Audioquellen passend zur aktiven Quelle stumm/hörbar schalten (falls eingerichtet)
+    async fn obs_sync(&self) {
+        let oc = self.cfg.read().await.obs.clone();
+        if !oc.enabled || (oc.server_sources.is_empty() && oc.app_sources.is_empty()) {
+            return;
+        }
+        let system = self.is_system();
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let msg = match obs::apply(&oc, system).await {
+                Ok(m) => m,
+                Err(e) => format!("⚠ OBS: {e:#}"),
+            };
+            let _ = tx.send(("toast", json!(msg).to_string()));
+        });
     }
 
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -347,6 +366,8 @@ fn main() {
         .route("/api/source", post(select_source))
         .route("/api/test", post(test_source))
         .route("/api/system/apps", get(system_apps))
+        .route("/api/obs/inputs", post(obs_inputs))
+        .route("/api/obs/apply", post(obs_apply))
         .route("/api/plex/pin", post(plex_pin))
         .route("/api/plex/pin/{id}", get(plex_pin_check))
         .route("/api/browse", get(browse))
@@ -380,6 +401,15 @@ fn main() {
         }
     } else {
         open_browser(&format!("{base}/#settings"));
+    }
+
+    // OBS-Stummschaltung einmal beim Start abgleichen (OBS läuft evtl. noch nicht – dann still ignorieren)
+    {
+        let a = app.clone();
+        rt.spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            a.obs_sync().await;
+        });
     }
 
     rt.spawn(async move {
@@ -477,6 +507,7 @@ async fn get_config(State(app): State<Shared>) -> Json<Value> {
         "subsonic": { "enabled": c.subsonic.enabled, "url": c.subsonic.url, "username": c.subsonic.username, "has_password": !c.subsonic.password.is_empty() },
         "system": { "enabled": c.system.enabled, "app_filter": c.system.app_filter, "available": SystemMedia::available() },
         "requests": c.requests,
+        "obs": { "enabled": c.obs.enabled, "host": c.obs.host, "port": c.obs.port, "has_password": !c.obs.password.is_empty(), "server_sources": c.obs.server_sources, "app_sources": c.obs.app_sources },
         "config_path": config::config_path().display().to_string(),
     }))
 }
@@ -498,6 +529,7 @@ struct ConfigIn {
     subsonic: Option<config::SubsonicConfig>,
     system: Option<config::SystemConfig>,
     requests: Option<config::RequestConfig>,
+    obs: Option<config::ObsConfig>,
 }
 
 fn keep_secret(new: &mut String, old: &str) {
@@ -549,6 +581,10 @@ async fn save_config(State(app): State<Shared>, Json(input): Json<ConfigIn>) -> 
         }
         if let Some(s) = input.system {
             c.system = s;
+        }
+        if let Some(mut o) = input.obs {
+            keep_secret(&mut o.password, &c.obs.password);
+            c.obs = o;
         }
         if let Some(mut r) = input.requests {
             r.blocklist = r.blocklist.into_iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect();
@@ -633,6 +669,40 @@ async fn test_source(State(app): State<Shared>, Json(k): Json<KeyIn>) -> Json<Va
     match app.reconnect(&k.key).await {
         Ok(_) => Json(json!({ "ok": true, "message": format!("Verbindung zu {} klappt ✔", source_name(&k.key)) })),
         Err(e) => Json(json!({ "ok": false, "message": e })),
+    }
+}
+
+#[derive(Deserialize)]
+struct ObsIn {
+    host: Option<String>,
+    port: Option<u16>,
+    #[serde(default)]
+    password: String,
+}
+
+/// OBS-Quellen auflisten (Verbindungstest). Leeres Passwort = gespeichertes verwenden.
+async fn obs_inputs(State(app): State<Shared>, Json(o): Json<ObsIn>) -> Json<Value> {
+    let mut oc = app.cfg.read().await.obs.clone();
+    if let Some(h) = o.host {
+        oc.host = h;
+    }
+    if let Some(p) = o.port {
+        oc.port = p;
+    }
+    if !o.password.is_empty() {
+        oc.password = o.password;
+    }
+    match obs::list_inputs(&oc).await {
+        Ok(list) => Json(json!({ "ok": true, "inputs": list })),
+        Err(e) => Json(json!({ "ok": false, "message": format!("{e:#}") })),
+    }
+}
+
+async fn obs_apply(State(app): State<Shared>) -> Json<Value> {
+    let oc = app.cfg.read().await.obs.clone();
+    match obs::apply(&oc, app.is_system()).await {
+        Ok(m) => Json(json!({ "ok": true, "message": m })),
+        Err(e) => Json(json!({ "ok": false, "message": format!("OBS: {e:#}") })),
     }
 }
 
