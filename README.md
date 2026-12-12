@@ -166,3 +166,9 @@ Fertige Dateien gibt es unter [Releases](https://github.com/areadox/jellyfin_ove
 ## Hinweis zur Musiklizenz
 
 Auf Twitch dürfen nur Titel laufen, für die du die Rechte hast (eigene Musik, lizenzfreie/streamfreundliche Musik). Andernfalls drohen stummgeschaltete VODs oder DMCA-Meldungen. Das gilt besonders für Songwünsche: Pflege die Sperrliste bzw. biete nur eine Bibliothek mit freigegebener Musik an.
+
+## Lizenz
+
+Copyright (C) 2026 areadox
+
+Jellyfin Stream Music ist freie Software: Sie dürfen es unter den Bedingungen der **GNU General Public License, Version 3** oder (nach Ihrer Wahl) jeder späteren Version weitergeben und verändern – auch gewerblich. Wer eine veränderte Version weitergibt, muss deren Quellcode ebenfalls unter der GPL offenlegen. Jellyfin Stream Music wird ohne jede Gewährleistung bereitgestellt. Den vollständigen Text finden Sie in [LICENSE](LICENSE).
