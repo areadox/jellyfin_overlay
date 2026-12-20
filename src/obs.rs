@@ -129,7 +129,17 @@ pub async fn apply(cfg: &ObsConfig, system: bool) -> Result<String> {
         bail!("Keine OBS-Quellen zugeordnet.");
     }
     let mut ws = connect(cfg).await?;
+    // Vorhandene Quellen holen: umbenannte/gelöschte überspringen statt alles abzubrechen
+    let existing: Vec<String> = request(&mut ws, "GetInputList", json!({}))
+        .await
+        .ok()
+        .and_then(|d| d["inputs"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|i| i["inputName"].as_str().map(String::from))
+        .collect();
     let mut errors = vec![];
+    let mut missing = vec![];
     let mut done = 0;
     for (name, muted) in cfg
         .server_sources
@@ -137,6 +147,10 @@ pub async fn apply(cfg: &ObsConfig, system: bool) -> Result<String> {
         .map(|n| (n, system))
         .chain(cfg.app_sources.iter().map(|n| (n, !system)))
     {
+        if !existing.is_empty() && !existing.contains(name) {
+            missing.push(format!("„{name}“"));
+            continue;
+        }
         let mut res = request(&mut ws, "SetInputMute", json!({ "inputName": name, "inputMuted": muted })).await;
         if res.is_ok() && cfg.switch_monitoring {
             // aktive Quelle: „Überwachen und ausgeben“, inaktive: „Überwachung aus“
@@ -149,7 +163,16 @@ pub async fn apply(cfg: &ObsConfig, system: bool) -> Result<String> {
         }
     }
     let _ = ws.close(None).await;
+    if !missing.is_empty() {
+        errors.push(format!(
+            "{} gibt es in OBS nicht (mehr) – bitte unter Einstellungen → OBS-Ton neu zuordnen",
+            missing.join(", ")
+        ));
+    }
     if !errors.is_empty() {
+        if done > 0 {
+            bail!("{done} Quelle(n) umgeschaltet, aber: {}", errors.join("; "));
+        }
         bail!("{}", errors.join("; "));
     }
     Ok(format!(

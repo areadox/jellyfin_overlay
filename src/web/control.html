@@ -607,7 +607,7 @@ function renderObs(m) {
     <ol class="steps" style="margin-bottom:10px">
       <li>In OBS: <b>Werkzeuge → WebSocket-Servereinstellungen</b> → „WebSocket-Server aktivieren“ anhaken.</li>
       <li>Dort „Verbindungsinformationen anzeigen“ → Port und Passwort hier eintragen.</li>
-      <li>„Verbinden &amp; Quellen laden“ klicken und zuordnen: Player-Browserquelle → 🎵 Musikserver, Anwendungsaudioaufnahme(n) → 🪟 Windows-Medien.</li>
+      <li>„Verbinden &amp; Quellen laden“ klicken und zuordnen: Player-Browserquelle (z. B. „Musik“) → 🎵 Musikserver, Quelle(n) vom Typ Anwendungsaudioaufnahme (z. B. „Musik_App“) → 🪟 Windows-Medien. Der Name der Quelle ist egal.</li>
     </ol>
     <div class="form">
       <label class="switch"><input type="checkbox" id="oEn" ${o.enabled ? 'checked' : ''}> automatisch umschalten</label>
@@ -626,11 +626,14 @@ function renderObs(m) {
   let inputs = null;
   const renderList = () => {
     const box = $('#oList');
-    const known = inputs || [...o.server_sources.map(n => ({ name: n, kind_label: '' })), ...o.app_sources.map(n => ({ name: n, kind_label: '' }))];
+    const configured = [...o.server_sources, ...o.app_sources];
+    // Zugeordnete Quellen, die es in OBS nicht mehr gibt (z. B. umbenannt), sichtbar machen, damit man sie abwählen kann
+    const missing = inputs ? configured.filter(n => !inputs.some(i => i.name === n)).map(n => ({ name: n, kind_label: '⚠ gibt es in OBS nicht mehr – wird beim Speichern entfernt', missing: true })) : [];
+    const known = inputs ? [...missing, ...inputs] : configured.map(n => ({ name: n, kind_label: '' }));
     if (!known.length) { box.innerHTML = '<div class="hint">Noch keine Quellen geladen.</div>'; return; }
     box.innerHTML = known.map(i => {
       const role = o.server_sources.includes(i.name) ? 'server' : o.app_sources.includes(i.name) ? 'app' : '';
-      return `<div class="row" style="cursor:default"><div class="tx"><b>${esc(i.name)}</b><span>${esc(i.kind_label || '')}</span></div>
+      return `<div class="row" style="cursor:default"><div class="tx"><b${i.missing ? ' style="text-decoration:line-through;opacity:.6"' : ''}>${esc(i.name)}</b><span${i.missing ? ' style="color:#ffb4b4"' : ''}>${esc(i.kind_label || '')}</span></div>
         <select data-n="${esc(i.name)}" style="width:165px;flex:none">${Object.entries(ROLE).map(([v, t]) => `<option value="${v}" ${v === role ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`;
     }).join('');
     box.querySelectorAll('select').forEach(sel => sel.onchange = () => {
@@ -640,6 +643,7 @@ function renderObs(m) {
     });
   };
   renderList();
+  if (o.enabled || o.has_password) setTimeout(() => $('#oLoad') && $('#oLoad').click(), 50);
   $('#oLoad').onclick = async e => {
     const b = e.target; b.disabled = true; b.textContent = 'Verbinde …';
     try {
@@ -648,7 +652,15 @@ function renderObs(m) {
     } catch (err) { toast(err.message); }
     b.disabled = false; b.textContent = '🔌 Verbinden & Quellen laden';
   };
-  const save = () => saveSection({ obs: { enabled: chk('oEn'), host: val('oHost'), port: +val('oPort'), password: val('oPw'), server_sources: o.server_sources, app_sources: o.app_sources, switch_monitoring: chk('oMon') } });
+  const save = () => {
+    // Nicht mehr vorhandene Quellen entfernen, sobald die OBS-Liste geladen ist
+    if (inputs) {
+      const ok = n => inputs.some(i => i.name === n);
+      o.server_sources = o.server_sources.filter(ok); o.app_sources = o.app_sources.filter(ok);
+    }
+    return saveSection({ obs: { enabled: chk('oEn'), host: val('oHost'), port: +val('oPort'), password: val('oPw'), server_sources: o.server_sources, app_sources: o.app_sources, switch_monitoring: chk('oMon') } })
+      .then(() => { cfg.obs = { ...cfg.obs, server_sources: o.server_sources, app_sources: o.app_sources }; renderList(); });
+  };
   $('#oSave').onclick = async e => { await save(); };
   $('#oApply').onclick = async () => { await save(); try { const r = await api('/api/obs/apply', {}); toast(r.message); } catch (err) { toast(err.message); } };
 }
