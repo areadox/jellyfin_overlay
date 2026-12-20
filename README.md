@@ -71,6 +71,8 @@ Optional schaltet **Audioüberwachung mit umschalten** auch das Monitoring um. D
 
 Das Umschalten passiert beim Quellenwechsel in der Steuerung oder im Tray sowie einmal beim Programmstart.
 
+Benennst du eine zugeordnete Quelle in OBS um, erscheint sie im Reiter 🎚 OBS-Ton durchgestrichen mit ⚠. Ordne die Quelle unter ihrem neuen Namen zu und speichere, dann wird der alte Eintrag entfernt. Bis dahin schaltet das Programm die übrigen Quellen trotzdem um.
+
 Beim Wechsel auf Windows-Medien hält der Musikserver-Player an und merkt sich, ob er lief. Beim Zurückwechseln spielt er an derselben Stelle weiter, aber nur, wenn er vorher lief.
 
 ## Songwünsche über Streamer.bot (Kanalpunkte)
