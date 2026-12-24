@@ -1,5 +1,7 @@
 # Jellyfin Stream Music
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Spielt Musik von deinem **Jellyfin-, Emby-, Plex- oder Navidrome/Subsonic-Server** direkt in deinem Stream ab. Dazu gibt es eine Steuerung als OBS-Dock, eine **„Jetzt läuft“-Anzeige** als Overlay und **Songwünsche per Kanalpunkte** über Streamer.bot.
 Im Modus **Windows-Medien** zeigt das Overlay außerdem an, was gerade in Spotify, Amazon Music, YouTube & Co. läuft.
 
