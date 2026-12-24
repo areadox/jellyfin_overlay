@@ -174,6 +174,10 @@ Ready-made files are available under [Releases](https://github.com/areadox/jelly
 
 On Twitch you may only play tracks you hold the rights to (your own music, royalty-free/stream-friendly music). Otherwise you risk muted VODs or DMCA notices. This applies especially to song requests: maintain the blocklist, or offer only a library of cleared music.
 
+## Support
+
+If the program helps you, I'd appreciate a coffee: [ko-fi.com/areadox](https://ko-fi.com/areadox) – voluntary, no strings attached.
+
 ## Licence
 
 Copyright (C) 2026 areadox
