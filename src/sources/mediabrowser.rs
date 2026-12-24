@@ -1,5 +1,7 @@
 //! Jellyfin und Emby (gemeinsame „MediaBrowser“-API).
 
+use crate::sprache::tr;
+use crate::trf;
 use anyhow::{anyhow, bail, Context, Result};
 use axum::http::{header, HeaderValue};
 use reqwest::{Client, RequestBuilder};
@@ -87,7 +89,7 @@ impl Item {
         self.kind.as_deref().unwrap_or("")
     }
     fn name(&self) -> String {
-        self.name.clone().unwrap_or_else(|| "Unbekannt".into())
+        self.name.clone().unwrap_or_else(|| tr("Unbekannt", "Unknown").into())
     }
     fn artist(&self) -> String {
         match &self.artists {
@@ -136,7 +138,7 @@ pub async fn connect(http: &Client, cfg: &MbConfig, flavor: Flavor, device_id: &
     let label = flavor.label();
     let base = cfg.url.trim().trim_end_matches('/').to_string();
     if base.is_empty() {
-        bail!("Keine {label}-Adresse eingetragen.");
+        bail!("{}", trf!("Keine {label}-Adresse eingetragen.", "No {label} address entered."));
     }
     let device_id = device_id.to_string();
 
@@ -146,30 +148,30 @@ pub async fn connect(http: &Client, cfg: &MbConfig, flavor: Flavor, device_id: &
         let users: Vec<User> = with_auth(http.get(format!("{base}/Users")), &device_id, Some(&token))
             .send()
             .await
-            .with_context(|| format!("{label} nicht erreichbar"))?
+            .with_context(|| trf!("{label} nicht erreichbar", "{label} not reachable"))?
             .error_for_status()
-            .context("API-Schlüssel wurde abgelehnt")?
+            .context(tr("API-Schlüssel wurde abgelehnt", "The API key was rejected"))?
             .json()
             .await?;
         let wanted = cfg.username.trim();
         let user = users
             .into_iter()
             .find(|u| wanted.is_empty() || u.name.eq_ignore_ascii_case(wanted))
-            .ok_or_else(|| anyhow!("Benutzer „{wanted}“ nicht gefunden"))?;
+            .ok_or_else(|| anyhow!("{}", trf!("Benutzer „{wanted}“ nicht gefunden", "User “{wanted}” not found")))?;
         return Ok(Session { flavor, base, token, user_id: user.id, device_id });
     }
 
     // Variante 2: Benutzername + Passwort
     if cfg.username.trim().is_empty() {
-        bail!("Bitte Benutzername (und Passwort) oder einen API-Schlüssel eintragen.");
+        bail!("{}", trf!("Bitte Benutzername (und Passwort) oder einen API-Schlüssel eintragen.", "Please enter a username (and password) or an API key."));
     }
     let resp = with_auth(http.post(format!("{base}/Users/AuthenticateByName")), &device_id, None)
         .json(&json!({ "Username": cfg.username.trim(), "Pw": cfg.password }))
         .send()
         .await
-        .with_context(|| format!("{label} nicht erreichbar"))?;
+        .with_context(|| trf!("{label} nicht erreichbar", "{label} not reachable"))?;
     if resp.status().as_u16() == 401 {
-        bail!("Anmeldung fehlgeschlagen – Benutzername oder Passwort falsch.");
+        bail!("{}", trf!("Anmeldung fehlgeschlagen – Benutzername oder Passwort falsch.", "Sign-in failed – wrong username or password."));
     }
     let auth: AuthResp = resp.error_for_status()?.json().await?;
     Ok(Session { flavor, base, token: auth.access_token, user_id: auth.user.id, device_id })
@@ -210,11 +212,11 @@ impl Session {
                 &i.id,
                 "Playlist",
                 i.name(),
-                i.child_count.map(|c| format!("{c} Titel")).unwrap_or_else(|| "Playlist".into()),
+                i.child_count.map(|c| trf!("{c} Titel", "{c} tracks")).unwrap_or_else(|| "Playlist".into()),
                 i.image_id(),
                 0.0,
             ),
-            k => BrowseItem::new(src, &i.id, if k == "MusicArtist" { "MusicArtist" } else { k }, i.name(), "Künstler".into(), i.image_id(), 0.0),
+            k => BrowseItem::new(src, &i.id, if k == "MusicArtist" { "MusicArtist" } else { k }, i.name(), tr("Künstler", "Artist").into(), i.image_id(), 0.0),
         }
     }
 
@@ -265,7 +267,7 @@ impl Session {
                     ("limit", "80".into()),
                 ],
             ),
-            _ => bail!("unbekannte Ansicht"),
+            _ => bail!("{}", trf!("unbekannte Ansicht", "unknown view")),
         };
         let (items, total) = self.items(http, path, &params).await?;
         Ok((items.iter().map(|i| self.browse_item(i)).collect(), total))
@@ -317,7 +319,7 @@ impl Session {
                 )
                 .await?
             }
-            _ => bail!("unbekannter Typ"),
+            _ => bail!("{}", trf!("unbekannter Typ", "unknown type")),
         };
         Ok(items.iter().filter(|i| i.kind() == "Audio").map(|i| self.track(i)).collect())
     }

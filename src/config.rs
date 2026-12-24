@@ -1,3 +1,5 @@
+use crate::sprache::{setzen, tr, Sprache};
+use crate::trf;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -99,6 +101,8 @@ pub struct Config {
     pub port: u16,
     /// Aktive Quelle: jellyfin | emby | plex | subsonic | system
     pub active_source: String,
+    /// Sprache von Programm, Steuerung, Overlay und Chat-Antworten: auto | de | en
+    pub language: Sprache,
     pub volume: f64,
     /// Maximale Bitrate (kbit/s) – höhere Dateien werden zu MP3 transkodiert
     pub max_bitrate_kbps: u32,
@@ -131,6 +135,7 @@ impl Default for Config {
             bind: "127.0.0.1".into(),
             port: 8787,
             active_source: "jellyfin".into(),
+            language: Sprache::Auto,
             volume: 0.5,
             max_bitrate_kbps: 320,
             nowplaying_file: "nowplaying.txt".into(),
@@ -170,7 +175,7 @@ pub const SOURCES: [(&str, &str); 5] = [
 ];
 
 pub fn source_name(key: &str) -> &'static str {
-    SOURCES.iter().find(|(k, _)| *k == key).map(|(_, n)| *n).unwrap_or("Unbekannt")
+    SOURCES.iter().find(|(k, _)| *k == key).map(|(k, n)| if *k == "system" { tr("Windows-Medien", "Windows media") } else { n }).unwrap_or(tr("Unbekannt", "Unknown"))
 }
 
 impl Config {
@@ -181,12 +186,13 @@ impl Config {
             .and_then(|s| match toml::from_str::<Config>(&s) {
                 Ok(c) => Some(c),
                 Err(e) => {
-                    eprintln!("config.toml fehlerhaft ({e}) – verwende Standardwerte");
+                    eprintln!("{}", trf!("config.toml fehlerhaft ({e}) – verwende Standardwerte", "config.toml is invalid ({e}) – using default values"));
                     None
                 }
             })
             .unwrap_or_default();
         cfg.migrate();
+        setzen(cfg.language);
         cfg.save(); // legt Datei an bzw. ergänzt neue Felder
         cfg
     }
@@ -215,7 +221,7 @@ impl Config {
             toml::to_string_pretty(self).unwrap_or_default()
         );
         if let Err(e) = std::fs::write(config_path(), text) {
-            eprintln!("Konnte config.toml nicht speichern: {e}");
+            eprintln!("{}", trf!("Konnte config.toml nicht speichern: {e}", "Could not save config.toml: {e}"));
         }
     }
 

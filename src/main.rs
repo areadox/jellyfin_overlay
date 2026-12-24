@@ -10,10 +10,12 @@ mod obs;
 mod player;
 mod requests;
 mod sources;
+mod sprache;
 mod system_media;
 #[cfg(windows)]
 mod tray;
 
+use crate::sprache::{self as lang, seite, tr, Sprache};
 use axum::{
     body::Body,
     extract::{Path, Query, State},
@@ -44,6 +46,7 @@ use tokio_stream::wrappers::BroadcastStream;
 const CONTROL_HTML: &str = include_str!("web/control.html");
 const PLAYER_HTML: &str = include_str!("web/player.html");
 const OVERLAY_HTML: &str = include_str!("web/overlay.html");
+const WEB_EN: &str = include_str!("web/en.txt");
 
 // ---------------------------------------------------------------- App-Zustand
 
@@ -115,12 +118,12 @@ impl App {
     async fn reconnect(&self, key: &str) -> Result<Backend, String> {
         let cfg = self.cfg.read().await.clone();
         let res = if !cfg.source_enabled(key) {
-            Err(format!("{} ist in den Einstellungen nicht aktiviert.", source_name(key)))
+            Err(trf!("{} ist in den Einstellungen nicht aktiviert.", "{} is not enabled in the settings.", source_name(key)))
         } else {
             sources::connect(&self.http, &cfg, key).await.map_err(|e| format!("{e:#}"))
         };
         let status = match &res {
-            Ok(_) => SourceStatus { connected: true, message: "Verbunden".into() },
+            Ok(_) => SourceStatus { connected: true, message: tr("Verbunden", "Connected").into() },
             Err(e) => SourceStatus { connected: false, message: e.clone() },
         };
         match &res {
@@ -144,12 +147,12 @@ impl App {
 
     async fn set_source(&self, key: &str) -> Result<(), String> {
         if !SOURCES.iter().any(|(k, _)| *k == key) {
-            return Err("Unbekannte Quelle".into());
+            return Err(tr("Unbekannte Quelle", "Unknown source").into());
         }
         {
             let mut c = self.cfg.write().await;
             if !c.source_enabled(key) {
-                return Err(format!("{} ist nicht aktiviert.", source_name(key)));
+                return Err(trf!("{} ist nicht aktiviert.", "{} is not enabled.", source_name(key)));
             }
             c.active_source = key.to_string();
             c.save();
@@ -250,9 +253,9 @@ impl App {
             let available = SystemMedia::available();
             v["connected"] = json!(available);
             v["status"] = json!(match (&snap, available) {
-                (_, false) => "Windows-Medien gibt es nur unter Windows.".to_string(),
-                (Some(s), _) => format!("Liest Wiedergabe von {}", s.app),
-                (None, _) => "Keine Wiedergabe gefunden – starte Musik in Spotify, Amazon Music, dem Browser …".to_string(),
+                (_, false) => tr("Windows-Medien gibt es nur unter Windows.", "Windows media is only available on Windows.").to_string(),
+                (Some(s), _) => trf!("Liest Wiedergabe von {}", "Reading playback from {}", s.app),
+                (None, _) => tr("Keine Wiedergabe gefunden – starte Musik in Spotify, Amazon Music, dem Browser …", "No playback found – start some music in Spotify, Amazon Music, the browser …").to_string(),
             });
             v["next"] = Value::Null;
             v["queue_len"] = json!(0);
@@ -332,7 +335,7 @@ fn main() {
         Ok(l) => l,
         Err(e) => {
             // Meist läuft das Programm schon (im Tray) – dann einfach die Steuerung öffnen.
-            eprintln!("Port {addr} kann nicht geöffnet werden: {e}");
+            eprintln!("{}", trf!("Port {addr} kann nicht geöffnet werden: {e}", "Cannot open port {addr}: {e}"));
             open_browser(&format!("{base}/"));
             return;
         }
@@ -372,9 +375,9 @@ fn main() {
     let _ = app_cell.set(app.clone());
 
     let router = Router::new()
-        .route("/", get(|| async { Html(CONTROL_HTML) }))
-        .route("/player", get(|| async { Html(PLAYER_HTML) }))
-        .route("/overlay", get(|| async { Html(OVERLAY_HTML) }))
+        .route("/", get(|| async { Html(seite(CONTROL_HTML, WEB_EN)) }))
+        .route("/player", get(|| async { Html(seite(PLAYER_HTML, WEB_EN)) }))
+        .route("/overlay", get(|| async { Html(seite(OVERLAY_HTML, WEB_EN)) }))
         .route("/events", get(events))
         .route("/api/config", get(get_config).post(save_config))
         .route("/api/sources", get(list_sources))
@@ -397,11 +400,11 @@ fn main() {
         .with_state(app.clone());
 
     println!("Jellyfin Stream Music v{}", env!("CARGO_PKG_VERSION"));
-    println!("Steuerung (Browser / OBS-Dock): {base}/");
-    println!("Audio-Quelle für OBS:           {base}/player");
-    println!("Now-Playing-Overlay für OBS:    {base}/overlay");
-    println!("Songwunsch (Streamer.bot):      {base}/sb/request?q=%rawInputUrlEncoded%&user=%user%");
-    println!("Konfiguration:                  {}", config::config_path().display());
+    println!("{}", trf!("Steuerung (Browser / OBS-Dock): {base}/", "Control page (browser / OBS dock): {base}/"));
+    println!("{}", trf!("Audio-Quelle für OBS:           {base}/player", "Audio source for OBS:              {base}/player"));
+    println!("{}", trf!("Now-Playing-Overlay für OBS:    {base}/overlay", "Now playing overlay for OBS:       {base}/overlay"));
+    println!("{}", trf!("Songwunsch (Streamer.bot):      {base}/sb/request?q=%rawInputUrlEncoded%&user=%user%", "Song request (Streamer.bot):       {base}/sb/request?q=%rawInputUrlEncoded%&user=%user%"));
+    println!("{}", trf!("Konfiguration:                  {}", "Configuration:                     {}", config::config_path().display()));
 
     if cfg.is_configured() || cfg.active_source == "system" {
         // Alle eingerichteten Server im Hintergrund verbinden (für Status-Anzeige und schnellen Wechsel)
@@ -409,7 +412,7 @@ fn main() {
             let a = app.clone();
             rt.spawn(async move {
                 match a.reconnect(key).await {
-                    Ok(_) => println!("Mit {} verbunden", source_name(key)),
+                    Ok(_) => println!("{}", trf!("Mit {} verbunden", "Connected to {}", source_name(key))),
                     Err(e) => eprintln!("{}: {e}", source_name(key)),
                 }
             });
@@ -429,7 +432,7 @@ fn main() {
 
     rt.spawn(async move {
         if let Err(e) = axum::serve(listener, router).await {
-            eprintln!("Server-Fehler: {e}");
+            eprintln!("{}", trf!("Server-Fehler: {e}", "Server error: {e}"));
         }
     });
 
@@ -447,7 +450,7 @@ fn main() {
                     tray::TrayState {
                         sources: SOURCES
                             .iter()
-                            .map(|(k, n)| (k.to_string(), n.to_string(), q.enabled.iter().any(|(kk, e)| kk == k && *e)))
+                            .map(|(k, _)| (k.to_string(), source_name(k).to_string(), q.enabled.iter().any(|(kk, e)| kk == k && *e)))
                             .collect(),
                         active: q.active,
                         requests: q.requests_enabled,
@@ -465,7 +468,7 @@ fn main() {
     #[cfg(not(windows))]
     {
         let _ = &app;
-        println!("Zum Beenden Strg+C drücken.");
+        println!("{}", trf!("Zum Beenden Strg+C drücken.", "Press Ctrl+C to quit."));
         let _ = rt.block_on(tokio::signal::ctrl_c());
     }
 
@@ -514,7 +517,7 @@ async fn get_config(State(app): State<Shared>) -> Json<Value> {
     };
     Json(json!({
         "general": {
-            "port": c.port, "bind": c.bind, "max_bitrate_kbps": c.max_bitrate_kbps, "nowplaying_file": c.nowplaying_file,
+            "port": c.port, "bind": c.bind, "max_bitrate_kbps": c.max_bitrate_kbps, "nowplaying_file": c.nowplaying_file, "language": c.language,
         },
         "jellyfin": mb(&c.jellyfin),
         "emby": mb(&c.emby),
@@ -533,6 +536,7 @@ struct GeneralIn {
     bind: Option<String>,
     max_bitrate_kbps: Option<u32>,
     nowplaying_file: Option<String>,
+    language: Option<Sprache>,
 }
 
 #[derive(Deserialize, Default)]
@@ -572,6 +576,10 @@ async fn save_config(State(app): State<Shared>, Json(input): Json<ConfigIn>) -> 
             }
             if let Some(f) = g.nowplaying_file {
                 c.nowplaying_file = f.trim().to_string();
+            }
+            if let Some(l) = g.language {
+                c.language = l;
+                lang::setzen(l);
             }
         }
         if let Some(mut j) = input.jellyfin {
@@ -618,22 +626,22 @@ async fn save_config(State(app): State<Shared>, Json(input): Json<ConfigIn>) -> 
     *app.last_np.lock().unwrap() = "\u{0}".into();
 
     let mut ok = true;
-    let mut msg = "Gespeichert ✔".to_string();
+    let mut msg = tr("Gespeichert ✔", "Saved ✔").to_string();
     if let Some(key) = test {
         app.forget(key).await;
         let enabled = app.cfg.read().await.source_enabled(key);
         if enabled {
             match app.reconnect(key).await {
-                Ok(_) => msg = format!("Gespeichert und mit {} verbunden ✔", source_name(key)),
+                Ok(_) => msg = trf!("Gespeichert und mit {} verbunden ✔", "Saved and connected to {} ✔", source_name(key)),
                 Err(e) => {
                     ok = false;
-                    msg = format!("Gespeichert, aber Verbindung fehlgeschlagen: {e}");
+                    msg = trf!("Gespeichert, aber Verbindung fehlgeschlagen: {e}", "Saved, but the connection failed: {e}");
                 }
             }
         }
     }
     if restart {
-        msg.push_str(" – Port/Adresse gilt nach Neustart des Programms.");
+        msg.push_str(tr(" – Port/Adresse gilt nach Neustart des Programms.", " – port/address applies after restarting the program."));
     }
     app.broadcast(false);
     let _ = app.tx.send(("sources", "{}".into()));
@@ -671,18 +679,18 @@ struct KeyIn {
 
 async fn select_source(State(app): State<Shared>, Json(k): Json<KeyIn>) -> Response {
     match app.set_source(&k.key).await {
-        Ok(_) => Json(json!({ "ok": true, "message": format!("Quelle: {}", source_name(&k.key)) })).into_response(),
+        Ok(_) => Json(json!({ "ok": true, "message": trf!("Quelle: {}", "Source: {}", source_name(&k.key)) })).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
     }
 }
 
 async fn test_source(State(app): State<Shared>, Json(k): Json<KeyIn>) -> Json<Value> {
     if k.key == "system" {
-        return Json(json!({ "ok": SystemMedia::available(), "message": if SystemMedia::available() { "Windows-Medien verfügbar ✔" } else { "Nur unter Windows verfügbar" } }));
+        return Json(json!({ "ok": SystemMedia::available(), "message": if SystemMedia::available() { tr("Windows-Medien verfügbar ✔", "Windows media available ✔") } else { tr("Nur unter Windows verfügbar", "Only available on Windows") } }));
     }
     app.forget(&k.key).await;
     match app.reconnect(&k.key).await {
-        Ok(_) => Json(json!({ "ok": true, "message": format!("Verbindung zu {} klappt ✔", source_name(&k.key)) })),
+        Ok(_) => Json(json!({ "ok": true, "message": trf!("Verbindung zu {} klappt ✔", "Connection to {} works ✔", source_name(&k.key)) })),
         Err(e) => Json(json!({ "ok": false, "message": e })),
     }
 }
@@ -766,9 +774,9 @@ async fn plex_pin_check(State(app): State<Shared>, Path(id): Path<i64>) -> Respo
     app.forget("plex").await;
     let res = app.reconnect("plex").await;
     let msg = match (&res, &server) {
-        (Ok(_), Some((name, _))) => format!("Bei Plex angemeldet und mit „{name}“ verbunden ✔"),
-        (Ok(_), None) => "Bei Plex angemeldet und verbunden ✔".to_string(),
-        (Err(e), _) => format!("Bei Plex angemeldet, aber Verbindung fehlgeschlagen: {e}"),
+        (Ok(_), Some((name, _))) => trf!("Bei Plex angemeldet und mit „{name}“ verbunden ✔", "Signed in to Plex and connected to “{name}” ✔"),
+        (Ok(_), None) => tr("Bei Plex angemeldet und verbunden ✔", "Signed in to Plex and connected ✔").to_string(),
+        (Err(e), _) => trf!("Bei Plex angemeldet, aber Verbindung fehlgeschlagen: {e}", "Signed in to Plex, but the connection failed: {e}"),
     };
     Json(json!({ "done": true, "ok": res.is_ok(), "message": msg })).into_response()
 }
@@ -787,7 +795,7 @@ struct BrowseQuery {
 async fn active_backend(app: &App) -> Result<(String, Backend), Response> {
     let key = app.active();
     if key == "system" {
-        return Err(err(StatusCode::BAD_REQUEST, "Im Modus „Windows-Medien“ gibt es keine Bibliothek."));
+        return Err(err(StatusCode::BAD_REQUEST, tr("Im Modus „Windows-Medien“ gibt es keine Bibliothek.", "There is no library in “Windows media” mode.")));
     }
     app.backend(&key).await.map(|b| (key, b)).map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))
 }
@@ -823,7 +831,7 @@ async fn browse(State(app): State<Shared>, Query(q): Query<BrowseQuery>) -> Resp
 async fn resolve(app: &App, kind: &str, id: &str) -> Result<Vec<Track>, String> {
     let key = app.active();
     if key == "system" {
-        return Err("Im Modus „Windows-Medien“ gibt es keine Bibliothek.".into());
+        return Err(tr("Im Modus „Windows-Medien“ gibt es keine Bibliothek.", "There is no library in “Windows media” mode.").into());
     }
     let b = app.backend(&key).await?;
     match b.resolve(&app.http, kind, id).await {
@@ -871,7 +879,7 @@ async fn enqueue(State(app): State<Shared>, Json(input): Json<EnqueueIn>) -> Res
         Err(e) => return err(StatusCode::BAD_GATEWAY, e),
     };
     if tracks.is_empty() {
-        return Json(json!({ "ok": false, "message": "Keine Titel gefunden" })).into_response();
+        return Json(json!({ "ok": false, "message": tr("Keine Titel gefunden", "No tracks found") })).into_response();
     }
     let n = tracks.len();
     let msg = app.with_player(|p| {
@@ -885,7 +893,7 @@ async fn enqueue(State(app): State<Shared>, Json(input): Json<EnqueueIn>) -> Res
                 if p.index.is_none() {
                     p.start(first_new);
                 }
-                format!("{n} Titel angehängt")
+                trf!("{n} Titel angehängt", "Added {n} track(s) to the queue")
             }
             "next" => {
                 let at = p.index.map(|i| i + 1).unwrap_or(p.queue.len());
@@ -893,22 +901,22 @@ async fn enqueue(State(app): State<Shared>, Json(input): Json<EnqueueIn>) -> Res
                 if p.index.is_none() {
                     p.start(at);
                 }
-                format!("{n} Titel als Nächstes eingereiht")
+                trf!("{n} Titel als Nächstes eingereiht", "{n} track(s) will play next")
             }
             "now" => {
                 let at = p.index.map(|i| i + 1).unwrap_or(p.queue.len());
                 p.queue.splice(at..at, tracks);
                 p.start(at);
                 if n == 1 {
-                    "Wird jetzt gespielt".to_string()
+                    tr("Wird jetzt gespielt", "Playing now").to_string()
                 } else {
-                    format!("{n} Titel werden jetzt gespielt")
+                    trf!("{n} Titel werden jetzt gespielt", "Playing {n} tracks now")
                 }
             }
             _ => {
                 p.queue = tracks;
                 p.start(input.start.unwrap_or(0).min(n - 1));
-                format!("{n} Titel werden abgespielt")
+                trf!("{n} Titel werden abgespielt", "Playing {n} track(s)")
             }
         }
     });
@@ -941,7 +949,7 @@ async fn command(State(app): State<Shared>, Json(c): Json<CmdIn>) -> Response {
             return Json(json!({ "ok": true })).into_response();
         }
         if c.action != "volume" {
-            return Json(json!({ "ok": false, "message": "Im Modus „Windows-Medien“ nicht verfügbar" })).into_response();
+            return Json(json!({ "ok": false, "message": tr("Im Modus „Windows-Medien“ nicht verfügbar", "Not available in “Windows media” mode") })).into_response();
         }
     }
 
@@ -1113,23 +1121,23 @@ fn text(s: impl Into<String>) -> Response {
 async fn sb_request(State(app): State<Shared>, Query(r): Query<SbRequest>) -> Response {
     let rc = app.cfg.read().await.requests.clone();
     if !rc.token.is_empty() && r.token != rc.token {
-        return text("FEHLER: Falscher Schlüssel.");
+        return text(tr("FEHLER: Falscher Schlüssel.", "ERROR: Wrong key."));
     }
     if !rc.enabled {
-        return text("FEHLER: Songwünsche sind gerade ausgeschaltet.");
+        return text(tr("FEHLER: Songwünsche sind gerade ausgeschaltet.", "ERROR: Song requests are switched off at the moment."));
     }
     let query = r.q.trim().trim_matches('"').trim();
     let user = r.user.trim().trim_start_matches('@');
     if query.is_empty() {
-        return text("FEHLER: Bitte Titel (und Interpret) angeben, z. B. „Africa - Toto“.");
+        return text(tr("FEHLER: Bitte Titel (und Interpret) angeben, z. B. „Africa - Toto“.", "ERROR: Please give a title (and artist), e.g. “Africa - Toto”."));
     }
     if app.is_system() {
-        return text("FEHLER: Songwünsche gehen gerade nicht (Musik läuft über eine externe App).");
+        return text(tr("FEHLER: Songwünsche gehen gerade nicht (Musik läuft über eine externe App).", "ERROR: Song requests are not possible right now (the music comes from an external app)."));
     }
     let key = app.active();
     let b = match app.backend(&key).await {
         Ok(b) => b,
-        Err(e) => return text(format!("FEHLER: Musikserver nicht erreichbar ({e}).")),
+        Err(e) => return text(trf!("FEHLER: Musikserver nicht erreichbar ({e}).", "ERROR: Music server not reachable ({e}).")),
     };
     // Mehrere Suchvarianten, Treffer zusammenführen
     let mut candidates: Vec<Track> = vec![];
@@ -1144,7 +1152,7 @@ async fn sb_request(State(app): State<Shared>, Query(r): Query<SbRequest>) -> Re
             }
             Err(e) => {
                 app.forget(&key).await;
-                return text(format!("FEHLER: Suche fehlgeschlagen ({e})."));
+                return text(trf!("FEHLER: Suche fehlgeschlagen ({e}).", "ERROR: Search failed ({e})."));
             }
         }
         if candidates.len() >= 60 {
@@ -1153,7 +1161,7 @@ async fn sb_request(State(app): State<Shared>, Query(r): Query<SbRequest>) -> Re
     }
     let track = match requests::pick(&rc, query, candidates) {
         Ok(t) => t,
-        Err(e) => return text(format!("FEHLER: {e}")),
+        Err(e) => return text(trf!("FEHLER: {e}", "ERROR: {e}")),
     };
     let res = app.with_player(|p| requests::enqueue(&rc, p, track, user));
     match res {
@@ -1161,7 +1169,7 @@ async fn sb_request(State(app): State<Shared>, Query(r): Query<SbRequest>) -> Re
             app.broadcast(true);
             text(msg)
         }
-        Err(e) => text(format!("FEHLER: {e}")),
+        Err(e) => text(trf!("FEHLER: {e}", "ERROR: {e}")),
     }
 }
 
@@ -1199,7 +1207,7 @@ async fn stream_audio(State(app): State<Shared>, Path((source, id)): Path<(Strin
             }
             proxy_response(resp)
         }
-        Err(e) => err(StatusCode::BAD_GATEWAY, format!("Stream-Fehler: {e:#}")),
+        Err(e) => err(StatusCode::BAD_GATEWAY, trf!("Stream-Fehler: {e:#}", "Stream error: {e:#}")),
     }
 }
 

@@ -1,6 +1,8 @@
 //! Steuerung von OBS über die eingebaute WebSocket-Schnittstelle (obs-websocket v5, ab OBS 28):
 //! schaltet je nach aktiver Quelle die passenden Audioquellen stumm bzw. hörbar.
 
+use crate::sprache::tr;
+use crate::trf;
 use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use futures_util::{SinkExt, StreamExt};
@@ -25,16 +27,16 @@ pub struct Input {
 
 fn kind_label(kind: &str) -> &'static str {
     match kind {
-        "browser_source" => "Browserquelle",
-        "wasapi_process_output_capture" => "Anwendungsaudioaufnahme",
-        "wasapi_output_capture" => "Audioausgabe (Desktop-Audio)",
-        "wasapi_input_capture" => "Audioeingabe (Mikrofon)",
-        "ffmpeg_source" => "Medienquelle",
-        "vlc_source" => "VLC-Videoquelle",
-        "game_capture" => "Spielaufnahme",
-        "window_capture" => "Fensteraufnahme",
-        "dshow_input" => "Videoaufnahmegerät",
-        _ => "Quelle",
+        "browser_source" => tr("Browserquelle", "Browser source"),
+        "wasapi_process_output_capture" => tr("Anwendungsaudioaufnahme", "Application audio capture"),
+        "wasapi_output_capture" => tr("Audioausgabe (Desktop-Audio)", "Audio output (desktop audio)"),
+        "wasapi_input_capture" => tr("Audioeingabe (Mikrofon)", "Audio input (microphone)"),
+        "ffmpeg_source" => tr("Medienquelle", "Media source"),
+        "vlc_source" => tr("VLC-Videoquelle", "VLC video source"),
+        "game_capture" => tr("Spielaufnahme", "Game capture"),
+        "window_capture" => tr("Fensteraufnahme", "Window capture"),
+        "dshow_input" => tr("Videoaufnahmegerät", "Video capture device"),
+        _ => tr("Quelle", "Source"),
     }
 }
 
@@ -42,11 +44,11 @@ async fn recv_json(ws: &mut Ws) -> Result<Value> {
     loop {
         let msg = tokio::time::timeout(Duration::from_secs(5), ws.next())
             .await
-            .map_err(|_| anyhow!("OBS antwortet nicht"))?
-            .ok_or_else(|| anyhow!("Verbindung zu OBS getrennt"))??;
+            .map_err(|_| anyhow!("{}", trf!("OBS antwortet nicht", "OBS is not responding")))?
+            .ok_or_else(|| anyhow!("{}", trf!("Verbindung zu OBS getrennt", "Connection to OBS closed")))??;
         match msg {
             Message::Text(t) => return Ok(serde_json::from_str(t.as_str())?),
-            Message::Close(_) => bail!("OBS hat die Verbindung abgelehnt – stimmt das Passwort?"),
+            Message::Close(_) => bail!("{}", trf!("OBS hat die Verbindung abgelehnt – stimmt das Passwort?", "OBS rejected the connection – is the password correct?")),
             _ => continue,
         }
     }
@@ -56,15 +58,15 @@ async fn connect(cfg: &ObsConfig) -> Result<Ws> {
     let url = format!("ws://{}:{}", cfg.host.trim(), cfg.port);
     let (mut ws, _) = tokio::time::timeout(Duration::from_secs(4), tokio_tungstenite::connect_async(url.as_str()))
         .await
-        .map_err(|_| anyhow!("OBS nicht erreichbar ({url})"))?
-        .with_context(|| format!("OBS nicht erreichbar ({url}) – läuft OBS und ist der WebSocket-Server eingeschaltet?"))?;
+        .map_err(|_| anyhow!("{}", trf!("OBS nicht erreichbar ({url})", "OBS not reachable ({url})")))?
+        .with_context(|| trf!("OBS nicht erreichbar ({url}) – läuft OBS und ist der WebSocket-Server eingeschaltet?", "OBS not reachable ({url}) – is OBS running and is the WebSocket server enabled?"))?;
 
     // Hello (op 0) → Identify (op 1) → Identified (op 2)
     let hello = recv_json(&mut ws).await?;
     let mut identify = json!({ "rpcVersion": 1, "eventSubscriptions": 0 });
     if let Some(auth) = hello.pointer("/d/authentication") {
         if cfg.password.is_empty() {
-            bail!("OBS verlangt ein Passwort (OBS → Werkzeuge → WebSocket-Servereinstellungen).");
+            bail!("{}", trf!("OBS verlangt ein Passwort (OBS → Werkzeuge → WebSocket-Servereinstellungen).", "OBS requires a password (OBS → Tools → WebSocket Server Settings)."));
         }
         let salt = auth["salt"].as_str().unwrap_or_default();
         let challenge = auth["challenge"].as_str().unwrap_or_default();
@@ -75,7 +77,7 @@ async fn connect(cfg: &ObsConfig) -> Result<Ws> {
     ws.send(Message::text(json!({ "op": 1, "d": identify }).to_string())).await?;
     let ident = recv_json(&mut ws).await?;
     if ident["op"].as_i64() != Some(2) {
-        bail!("Anmeldung bei OBS fehlgeschlagen – stimmt das Passwort?");
+        bail!("{}", trf!("Anmeldung bei OBS fehlgeschlagen – stimmt das Passwort?", "Signing in to OBS failed – is the password correct?"));
     }
     Ok(ws)
 }
@@ -89,7 +91,7 @@ async fn request(ws: &mut Ws, kind: &str, data: Value) -> Result<Value> {
         if v["op"].as_i64() == Some(7) && v["d"]["requestId"].as_str() == Some(id.as_str()) {
             let st = &v["d"]["requestStatus"];
             if st["result"].as_bool() != Some(true) {
-                bail!("{}", st["comment"].as_str().unwrap_or("OBS-Fehler"));
+                bail!("{}", st["comment"].as_str().unwrap_or(tr("OBS-Fehler", "OBS error")));
             }
             return Ok(v["d"]["responseData"].clone());
         }
@@ -126,7 +128,7 @@ pub async fn list_inputs(cfg: &ObsConfig) -> Result<Vec<Input>> {
 /// Gibt eine kurze Zusammenfassung zurück.
 pub async fn apply(cfg: &ObsConfig, system: bool) -> Result<String> {
     if cfg.server_sources.is_empty() && cfg.app_sources.is_empty() {
-        bail!("Keine OBS-Quellen zugeordnet.");
+        bail!("{}", trf!("Keine OBS-Quellen zugeordnet.", "No OBS sources assigned."));
     }
     let mut ws = connect(cfg).await?;
     // Vorhandene Quellen holen: umbenannte/gelöschte überspringen statt alles abzubrechen
@@ -148,7 +150,7 @@ pub async fn apply(cfg: &ObsConfig, system: bool) -> Result<String> {
         .chain(cfg.app_sources.iter().map(|n| (n, !system)))
     {
         if !existing.is_empty() && !existing.contains(name) {
-            missing.push(format!("„{name}“"));
+            missing.push(trf!("„{name}“", "“{name}”"));
             continue;
         }
         let mut res = request(&mut ws, "SetInputMute", json!({ "inputName": name, "inputMuted": muted })).await;
@@ -159,26 +161,26 @@ pub async fn apply(cfg: &ObsConfig, system: bool) -> Result<String> {
         }
         match res {
             Ok(_) => done += 1,
-            Err(e) => errors.push(format!("„{name}“: {e}")),
+            Err(e) => errors.push(trf!("„{name}“: {e}", "“{name}”: {e}")),
         }
     }
     let _ = ws.close(None).await;
     if !missing.is_empty() {
-        errors.push(format!(
-            "{} gibt es in OBS nicht (mehr) – bitte unter Einstellungen → OBS-Ton neu zuordnen",
+        errors.push(trf!(
+            "{} gibt es in OBS nicht (mehr) – bitte unter Einstellungen → OBS-Ton neu zuordnen", "{} is not (or no longer) in OBS – please reassign under Settings → OBS sound",
             missing.join(", ")
         ));
     }
     if !errors.is_empty() {
         if done > 0 {
-            bail!("{done} Quelle(n) umgeschaltet, aber: {}", errors.join("; "));
+            bail!("{}", trf!("{done} Quelle(n) umgeschaltet, aber: {}", "{done} source(s) switched, but: {}", errors.join("; ")));
         }
         bail!("{}", errors.join("; "));
     }
-    Ok(format!(
-        "OBS: {}{} – {done} Quelle{} umgeschaltet",
-        if system { "App-Ton an, Player stumm" } else { "Player an, App-Ton stumm" },
-        if cfg.switch_monitoring { " (inkl. Überwachung)" } else { "" },
-        if done == 1 { "" } else { "n" }
+    Ok(trf!(
+        "OBS: {}{} – {done} Quelle{} umgeschaltet", "OBS: {}{} – {done} source{} switched",
+        if system { tr("App-Ton an, Player stumm", "app sound on, player muted") } else { tr("Player an, App-Ton stumm", "player on, app sound muted") },
+        if cfg.switch_monitoring { tr(" (inkl. Überwachung)", " (incl. monitoring)") } else { "" },
+        if done == 1 { "" } else { tr("n", "s") }
     ))
 }

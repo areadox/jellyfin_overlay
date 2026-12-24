@@ -1,5 +1,7 @@
 //! Plex Media Server (Musikbibliothek) inkl. Anmeldung über plex.tv/link (PIN).
 
+use crate::sprache::tr;
+use crate::trf;
 use anyhow::{anyhow, bail, Context, Result};
 use axum::http::{header, HeaderValue};
 use reqwest::{Client, RequestBuilder};
@@ -109,18 +111,18 @@ fn plex_headers(rb: RequestBuilder, client_id: &str, token: Option<&str>) -> Req
 pub async fn connect(http: &Client, cfg: &PlexConfig, client_id: &str) -> Result<Session> {
     let base = cfg.url.trim().trim_end_matches('/').to_string();
     if base.is_empty() {
-        bail!("Keine Plex-Adresse eingetragen.");
+        bail!("{}", trf!("Keine Plex-Adresse eingetragen.", "No Plex address entered."));
     }
     if cfg.token.trim().is_empty() {
-        bail!("Kein Plex-Token – bitte „Mit Plex anmelden“ verwenden.");
+        bail!("{}", trf!("Kein Plex-Token – bitte „Mit Plex anmelden“ verwenden.", "No Plex token – please use “Sign in with Plex”."));
     }
     let token = cfg.token.trim().to_string();
     let resp = plex_headers(http.get(format!("{base}/library/sections")), client_id, Some(&token))
         .send()
         .await
-        .context("Plex nicht erreichbar")?;
+        .context(tr("Plex nicht erreichbar", "Plex not reachable"))?;
     if resp.status().as_u16() == 401 {
-        bail!("Plex-Token wurde abgelehnt – bitte neu anmelden.");
+        bail!("{}", trf!("Plex-Token wurde abgelehnt – bitte neu anmelden.", "The Plex token was rejected – please sign in again."));
     }
     let r: Resp = resp.error_for_status()?.json().await?;
     let wanted = cfg.library.trim();
@@ -132,9 +134,9 @@ pub async fn connect(http: &Client, cfg: &PlexConfig, client_id: &str) -> Result
         .find(|d| wanted.is_empty() || d.title.eq_ignore_ascii_case(wanted))
         .ok_or_else(|| {
             if wanted.is_empty() {
-                anyhow!("Keine Musikbibliothek auf dem Plex-Server gefunden.")
+                anyhow!("{}", trf!("Keine Musikbibliothek auf dem Plex-Server gefunden.", "No music library found on the Plex server."))
             } else {
-                anyhow!("Musikbibliothek „{wanted}“ nicht gefunden.")
+                anyhow!("{}", trf!("Musikbibliothek „{wanted}“ nicht gefunden.", "Music library “{wanted}” not found."))
             }
         })?;
     Ok(Session { base, token, client_id: client_id.into(), section: section.key.clone() })
@@ -177,13 +179,13 @@ impl Session {
                 img,
                 0.0,
             ),
-            "artist" => BrowseItem::new(SRC, &m.rating_key, "MusicArtist", m.title.clone(), "Künstler".into(), img, 0.0),
+            "artist" => BrowseItem::new(SRC, &m.rating_key, "MusicArtist", m.title.clone(), tr("Künstler", "Artist").into(), img, 0.0),
             "playlist" => BrowseItem::new(
                 SRC,
                 &m.rating_key,
                 "Playlist",
                 m.title.clone(),
-                m.leaf_count.map(|c| format!("{c} Titel")).unwrap_or_else(|| "Playlist".into()),
+                m.leaf_count.map(|c| trf!("{c} Titel", "{c} tracks")).unwrap_or_else(|| "Playlist".into()),
                 img,
                 0.0,
             ),
@@ -228,7 +230,7 @@ impl Session {
                 let n = list.len() as i64;
                 return Ok((list, n));
             }
-            _ => bail!("unbekannte Ansicht"),
+            _ => bail!("{}", trf!("unbekannte Ansicht", "unknown view")),
         };
         let list: Vec<BrowseItem> = c.metadata.iter().filter_map(|m| self.browse_item(m)).collect();
         let total = c.total_size.or(c.size).unwrap_or(list.len() as i64);
@@ -249,8 +251,8 @@ impl Session {
                 )
                 .await?
             }
-            "mix" => bail!("Instant-Mix wird bei Plex nicht unterstützt"),
-            _ => bail!("unbekannter Typ"),
+            "mix" => bail!("{}", trf!("Instant-Mix wird bei Plex nicht unterstützt", "Instant mix is not supported with Plex")),
+            _ => bail!("{}", trf!("unbekannter Typ", "unknown type")),
         };
         Ok(c.metadata.iter().filter(|m| m.kind == "track").map(|m| self.track(m)).collect())
     }
@@ -281,9 +283,9 @@ impl Session {
 
     pub async fn stream(&self, http: &Client, id: &str, range: Option<HeaderValue>, bitrate_kbps: u32) -> Result<reqwest::Response> {
         let c = self.fetch(http, &format!("/library/metadata/{id}"), &[]).await?;
-        let m = c.metadata.first().ok_or_else(|| anyhow!("Titel nicht gefunden"))?;
-        let media = m.media.first().ok_or_else(|| anyhow!("Keine Mediendatei"))?;
-        let part = media.part.first().ok_or_else(|| anyhow!("Keine Mediendatei"))?;
+        let m = c.metadata.first().ok_or_else(|| anyhow!("{}", trf!("Titel nicht gefunden", "Track not found")))?;
+        let media = m.media.first().ok_or_else(|| anyhow!("{}", trf!("Keine Mediendatei", "No media file")))?;
+        let part = media.part.first().ok_or_else(|| anyhow!("{}", trf!("Keine Mediendatei", "No media file")))?;
         let container = part.container.clone().or_else(|| media.container.clone()).unwrap_or_default().to_lowercase();
         let mut req = if BROWSER_FORMATS.contains(&container.as_str()) {
             self.get(http, &part.key).query(&[("X-Plex-Token", self.token.as_str())])
@@ -345,7 +347,7 @@ pub async fn create_pin(http: &Client, client_id: &str) -> Result<(Pin, String)>
     let pin: Pin = plex_headers(http.post("https://plex.tv/api/v2/pins?strong=true"), client_id, None)
         .send()
         .await
-        .context("plex.tv nicht erreichbar")?
+        .context(tr("plex.tv nicht erreichbar", "plex.tv not reachable"))?
         .error_for_status()?
         .json()
         .await?;

@@ -1,5 +1,7 @@
 //! Navidrome und andere Subsonic-kompatible Server (Gonic, Airsonic, Ampache …).
 
+use crate::sprache::tr;
+use crate::trf;
 use anyhow::{anyhow, bail, Context, Result};
 use axum::http::{header, HeaderValue};
 use rand::Rng;
@@ -63,10 +65,10 @@ struct Playlist {
 pub async fn connect(http: &Client, cfg: &SubsonicConfig) -> Result<Session> {
     let base = cfg.url.trim().trim_end_matches('/').to_string();
     if base.is_empty() {
-        bail!("Keine Server-Adresse eingetragen.");
+        bail!("{}", trf!("Keine Server-Adresse eingetragen.", "No server address entered."));
     }
     let s = Session { base, user: cfg.username.trim().to_string(), password: cfg.password.clone() };
-    s.call(http, "ping", &[]).await.context("Anmeldung fehlgeschlagen")?;
+    s.call(http, "ping", &[]).await.context(tr("Anmeldung fehlgeschlagen", "Sign-in failed"))?;
     Ok(s)
 }
 
@@ -94,9 +96,9 @@ impl Session {
 
     async fn call(&self, http: &Client, method: &str, q: &[(&str, String)]) -> Result<Value> {
         let v: Value = self.req(http, method).query(q).send().await?.error_for_status()?.json().await?;
-        let r = v.get("subsonic-response").cloned().ok_or_else(|| anyhow!("Kein Subsonic-Server"))?;
+        let r = v.get("subsonic-response").cloned().ok_or_else(|| anyhow!("{}", trf!("Kein Subsonic-Server", "Not a Subsonic server")))?;
         if r.get("status").and_then(Value::as_str) != Some("ok") {
-            let msg = r.pointer("/error/message").and_then(Value::as_str).unwrap_or("unbekannter Fehler");
+            let msg = r.pointer("/error/message").and_then(Value::as_str).unwrap_or(tr("unbekannter Fehler", "unknown error"));
             bail!("{msg}");
         }
         Ok(r)
@@ -151,7 +153,7 @@ impl Session {
                 let mut items = vec![];
                 for idx in list::<Value>(&r["artists"]["index"]) {
                     for a in list::<Artist>(&idx["artist"]) {
-                        items.push(BrowseItem::new(SRC, &a.id, "MusicArtist", a.name.clone(), "Künstler".into(), a.cover_art.clone(), 0.0));
+                        items.push(BrowseItem::new(SRC, &a.id, "MusicArtist", a.name.clone(), tr("Künstler", "Artist").into(), a.cover_art.clone(), 0.0));
                     }
                 }
                 let n = items.len() as i64;
@@ -170,7 +172,7 @@ impl Session {
                             &p.id,
                             "Playlist",
                             p.name.clone(),
-                            p.song_count.map(|c| format!("{c} Titel")).unwrap_or_else(|| "Playlist".into()),
+                            p.song_count.map(|c| trf!("{c} Titel", "{c} tracks")).unwrap_or_else(|| "Playlist".into()),
                             p.cover_art.clone(),
                             0.0,
                         )
@@ -195,14 +197,14 @@ impl Session {
                 let sr = &r["searchResult3"];
                 let mut items: Vec<BrowseItem> = list::<Artist>(&sr["artist"])
                     .iter()
-                    .map(|a| BrowseItem::new(SRC, &a.id, "MusicArtist", a.name.clone(), "Künstler".into(), a.cover_art.clone(), 0.0))
+                    .map(|a| BrowseItem::new(SRC, &a.id, "MusicArtist", a.name.clone(), tr("Künstler", "Artist").into(), a.cover_art.clone(), 0.0))
                     .collect();
                 items.extend(list::<Album>(&sr["album"]).iter().map(Self::album_item));
                 items.extend(self.songs(&sr["song"]).iter().map(BrowseItem::from_track));
                 let n = items.len() as i64;
                 Ok((items, n))
             }
-            _ => bail!("unbekannte Ansicht"),
+            _ => bail!("{}", trf!("unbekannte Ansicht", "unknown view")),
         }
     }
 
@@ -224,7 +226,7 @@ impl Session {
             "Playlist" => self.songs(&self.call(http, "getPlaylist", &[("id", id)]).await?["playlist"]["entry"]),
             "mix" => self.songs(&self.call(http, "getSimilarSongs", &[("id", id), ("count", "100".into())]).await?["similarSongs"]["song"]),
             "random" => self.songs(&self.call(http, "getRandomSongs", &[("size", "200".into())]).await?["randomSongs"]["song"]),
-            _ => bail!("unbekannter Typ"),
+            _ => bail!("{}", trf!("unbekannter Typ", "unknown type")),
         })
     }
 

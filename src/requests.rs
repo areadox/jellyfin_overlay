@@ -1,6 +1,8 @@
 //! Songwünsche (z. B. per Kanalpunkte über Streamer.bot):
 //! Suche in der aktiven Bibliothek, Auswahl des besten Treffers, Prüfung der Limits.
 
+use crate::sprache::tr;
+use crate::trf;
 use crate::config::RequestConfig;
 use crate::player::Player;
 use crate::sources::Track;
@@ -78,23 +80,23 @@ pub fn blocked(cfg: &RequestConfig, t: &Track) -> bool {
 /// Besten passenden Titel wählen. Gibt Fehlertext zurück, wenn nichts Erlaubtes passt.
 pub fn pick(cfg: &RequestConfig, query: &str, candidates: Vec<Track>) -> Result<Track, String> {
     if candidates.is_empty() {
-        return Err(format!("Zu „{}“ wurde nichts gefunden.", query.trim()));
+        return Err(trf!("Zu „{}“ wurde nichts gefunden.", "Nothing found for “{}”.", query.trim()));
     }
     let mut scored: Vec<(i32, usize, Track)> =
         candidates.into_iter().enumerate().filter_map(|(i, t)| score(query, &t).map(|s| (s, i, t))).collect();
     if scored.is_empty() {
-        return Err(format!("Zu „{}“ wurde nichts Passendes gefunden.", query.trim()));
+        return Err(trf!("Zu „{}“ wurde nichts Passendes gefunden.", "No suitable match found for “{}”.", query.trim()));
     }
     // beste Punktzahl zuerst, bei Gleichstand die Reihenfolge des Servers
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let mut reason = String::new();
     for (_, _, t) in scored {
         if blocked(cfg, &t) {
-            reason = "Dieser Titel ist für Wünsche gesperrt.".into();
+            reason = tr("Dieser Titel ist für Wünsche gesperrt.", "This track is blocked for requests.").into();
             continue;
         }
         if cfg.max_minutes > 0 && t.duration > (cfg.max_minutes as f64) * 60.0 {
-            reason = format!("„{}“ ist länger als {} Minuten.", t.title, cfg.max_minutes);
+            reason = trf!("„{}“ ist länger als {} Minuten.", "“{}” is longer than {} minutes.", t.title, cfg.max_minutes);
             continue;
         }
         return Ok(t);
@@ -107,34 +109,34 @@ pub fn enqueue(cfg: &RequestConfig, p: &mut Player, mut t: Track, user: &str) ->
     let upcoming = p.upcoming();
     let user_l = user.to_lowercase();
     if p.current().is_some_and(|c| c.source == t.source && c.id == t.id) {
-        return Err(format!("„{}“ läuft gerade schon.", t.title));
+        return Err(trf!("„{}“ läuft gerade schon.", "“{}” is already playing.", t.title));
     }
     if p.queue[upcoming.clone()].iter().any(|q| q.source == t.source && q.id == t.id) {
-        return Err(format!("„{}“ steht schon in der Warteschlange.", t.title));
+        return Err(trf!("„{}“ steht schon in der Warteschlange.", "“{}” is already in the queue.", t.title));
     }
     let pending_user = p.queue[upcoming.clone()]
         .iter()
         .filter(|q| q.requested_by.as_deref().is_some_and(|u| u.to_lowercase() == user_l))
         .count() as u32;
     if !user.is_empty() && cfg.max_per_user > 0 && pending_user >= cfg.max_per_user {
-        return Err(format!(
-            "@{user} du hast schon {pending_user} Wunsch{} offen – warte, bis einer gespielt wurde.",
-            if pending_user == 1 { "" } else { "e" }
+        return Err(trf!(
+            "@{user} du hast schon {pending_user} Wunsch{} offen – warte, bis einer gespielt wurde.", "@{user} you already have {pending_user} open request{} – wait until one has been played.",
+            if pending_user == 1 { "" } else { tr("e", "s") }
         ));
     }
     let pending_total = p.queue[upcoming.clone()].iter().filter(|q| q.requested_by.is_some()).count() as u32;
     if cfg.max_total > 0 && pending_total >= cfg.max_total {
-        return Err("Die Wunschliste ist gerade voll.".into());
+        return Err(tr("Die Wunschliste ist gerade voll.", "The request list is full at the moment.").into());
     }
 
     t.requested_by = Some(if user.is_empty() { "Chat".into() } else { user.to_string() });
-    let label = if t.artist.is_empty() { format!("„{}“", t.title) } else { format!("„{}“ von {}", t.title, t.artist) };
+    let label = if t.artist.is_empty() { trf!("„{}“", "“{}”", t.title) } else { trf!("„{}“ von {}", "“{}” by {}", t.title, t.artist) };
 
     if p.index.is_none() {
         p.queue.push(t);
         let at = p.queue.len() - 1;
         p.start(at);
-        return Ok(format!("{label} läuft jetzt 🎵"));
+        return Ok(trf!("{label} läuft jetzt 🎵", "{label} is playing now 🎵"));
     }
     // Nach dem letzten offenen Wunsch einreihen (Wünsche der Reihe nach), sonst direkt als Nächstes
     let at = upcoming
@@ -146,9 +148,9 @@ pub fn enqueue(cfg: &RequestConfig, p: &mut Player, mut t: Track, user: &str) ->
     p.queue.insert(at, t);
     let place = at - p.index.unwrap_or(0);
     Ok(if place == 1 {
-        format!("{label} kommt als Nächstes 🎵")
+        trf!("{label} kommt als Nächstes 🎵", "{label} is up next 🎵")
     } else {
-        format!("{label} ist auf Platz {place} der Warteschlange 🎵")
+        trf!("{label} ist auf Platz {place} der Warteschlange 🎵", "{label} is number {place} in the queue 🎵")
     })
 }
 

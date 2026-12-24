@@ -5,6 +5,7 @@ pub mod mediabrowser;
 pub mod plex;
 pub mod subsonic;
 
+use crate::trf;
 use anyhow::{bail, Result};
 use axum::http::HeaderValue;
 use serde::Serialize;
@@ -129,8 +130,8 @@ pub async fn connect(http: &reqwest::Client, cfg: &Config, key: &str) -> Result<
         "emby" => Backend::MediaBrowser(mediabrowser::connect(http, &cfg.emby, mediabrowser::Flavor::Emby, &cfg.device_id).await?),
         "plex" => Backend::Plex(plex::connect(http, &cfg.plex, &cfg.device_id).await?),
         "subsonic" => Backend::Subsonic(subsonic::connect(http, &cfg.subsonic).await?),
-        "system" => bail!("Windows-Medien hat keine Bibliothek"),
-        _ => bail!("Unbekannte Quelle „{key}“"),
+        "system" => bail!("{}", trf!("Windows-Medien hat keine Bibliothek", "Windows media has no library")),
+        _ => bail!("{}", trf!("Unbekannte Quelle „{key}“", "Unknown source “{key}”")),
     })
 }
 

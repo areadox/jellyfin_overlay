@@ -1,0 +1,187 @@
+# Englische Texte der Webseiten: „deutsches Stück => englisches Stück“ (siehe src/sprache.rs).
+<html lang="de"> => <html lang="en">
+# --- Steuerung: Kopf und Reiter
+<span>Quelle</span> => <span>Source</span>
+title="Songwünsche über Streamer.bot">Wünsche< => title="Song requests via Streamer.bot">Requests<
+Nichts läuft => Nothing playing
+Wähle Musik aus deiner Bibliothek => Pick some music from your library
+title="Zufallswiedergabe" => title="Shuffle"
+title="Zurück" => title="Previous"
+title="Weiter" => title="Next"
+title="Wiederholen" => title="Repeat"
+>Warteschlange</button> => >Queue</button>
+class="lib">Suche< => class="lib">Search<
+class="lib">Alben< => class="lib">Albums<
+class="lib">Neu< => class="lib">New<
+class="lib">Künstler< => class="lib">Artists<
+⚙ Einstellungen => ⚙ Settings
+MusicArtist: 'Künstler' => MusicArtist: 'Artist'
+Audio: 'Titel' => Audio: 'Track'
+('Fehler ' + => ('Error ' +
+ (nicht verbunden) =>  (not connected)
+Keine Quelle aktiviert => No source enabled
+Wunsch von ${ => Requested by ${
+· über ${st.app} => · via ${st.app}
+Starte Musik in Spotify, Amazon Music, dem Browser … => Start some music in Spotify, Amazon Music, the browser …
+Wiederholen: aus => Repeat: off
+Wiederholen: alle => Repeat: all
+Wiederholen: Titel => Repeat: track
+🎤 Wünsche an => 🎤 Requests on
+🎤 Wünsche aus => 🎤 Requests off
+⚠ Noch nicht eingerichtet – bitte unter ⚙ Einstellungen einen Musikserver eintragen. => ⚠ Not set up yet – please enter a music server under ⚙ Settings.
+# --- Listen
+title="Instant-Mix" => title="Instant mix"
+Jetzt spielen => Play now
+Als Nächstes" => Play next"
+title="Anhängen" => title="Add to queue"
+Abspielen (ersetzt Warteschlange) => Play (replaces the queue)
+Modus „Windows-Medien“</h4> => “Windows media” mode</h4>
+Liste aktualisieren => Refresh list
+Das Overlay zeigt, was gerade in einer anderen App läuft (Spotify, Amazon Music, Browser …). Play/Pause und Weiter steuern diese App. => The overlay shows what is currently playing in another app (Spotify, Amazon Music, browser …). Play/pause and next control that app.
+Den Ton holst du in OBS über eine <b>Anwendungsaudioaufnahme</b> der jeweiligen App – die Player-Quelle bleibt in diesem Modus stumm. => In OBS, get the sound with an <b>Application Audio Capture</b> of that app – the player source stays silent in this mode.
+Bibliothek, Warteschlange und Songwünsche gibt es nur mit einem Musikserver (Quelle oben umschalten). => Library, queue and song requests are only available with a music server (switch the source above).
+<h3>Warteschlange ( => <h3>Queue (
+200 zufällige Titel aus der ganzen Bibliothek => 200 random tracks from the whole library
+🎲 Zufallsmix => 🎲 Random mix
+Kommende leeren => Clear upcoming
+Alles leeren => Clear all
+Nach oben => Move up
+Nach unten => Move down
+Entfernen => Remove
+Die Warteschlange ist leer.<br>Such dir Musik unter „Suche“, „Alben“ oder „Playlists“ aus – oder starte einen 🎲 Zufallsmix. => The queue is empty.<br>Pick some music under “Search”, “Albums” or “Playlists” – or start a 🎲 random mix.
+Warteschlange komplett leeren? => Clear the whole queue?
+albums: 'Alben' => albums: 'Albums'
+Zuletzt hinzugefügt => Recently added
+artists: 'Künstler' => artists: 'Artists'
+Lade … => Loading …
+Nichts gefunden. => Nothing found.
+Mehr laden (${loaded} von ${r.total > loaded + 1 ? r.total : 'mehr'}) => Load more (${loaded} of ${r.total > loaded + 1 ? r.total : 'more'})
+Titel, Album, Künstler oder Playlist suchen … => Search for a track, album, artist or playlist …
+>Suche …< => >Searching …<
+Keine Treffer. => No matches.
+← Zurück => ← Back
+▶ Abspielen => ▶ Play
+🔀 Gemischt => 🔀 Shuffled
+⤵ Als Nächstes => ⤵ Play next
+＋ Anhängen => ＋ Add to queue
+Keine Titel. => No tracks.
+# --- Einstellungen
+Allgemein & OBS => General & OBS
+'Windows-Medien'] => 'Windows media']
+🎤 Songwünsche' => 🎤 Song requests'
+🎚 OBS-Ton' => 🎚 OBS sound'
+Speichere … => Saving …
+'Kopiert' => 'Copied'
+'deaktiviert' => 'disabled'
+✔ verbunden => ✔ connected
+'nicht verbunden' => 'not connected'
+noch nicht ausgefüllt => not filled in yet
+> aktiviert</label> => > enabled</label>
+Emby-Server mit Musikbibliothek. => Emby server with a music library.
+Jellyfin-Server mit Musikbibliothek. => Jellyfin server with a music library.
+<label>Adresse< => <label>Address<
+<label>Benutzername< => <label>Username<
+<label>Passwort< => <label>Password<
+(gespeichert – leer lassen zum Behalten) => (saved – leave empty to keep it)
+API-Schlüssel (optional, statt Passwort – Dashboard → API-Schlüssel) => API key (optional, instead of a password – Dashboard → API Keys)
+Speichern &amp; verbinden => Save &amp; connect
+<h4>Allgemein</h4> => <h4>General</h4>
+Max. Bitrate => Max. bitrate
+im Heimnetz erreichbar (Handy-Steuerung) => reachable in the home network (control from your phone)
+Textdatei für OBS-Textquelle („Interpret – Titel“, leer = aus) => Text file for an OBS text source (“Artist – Title”, empty = off)
+>Speichern</button> => >Save</button>
+Gespeichert in: => Saved in:
+Neue <b>Browserquelle</b> anlegen, diese URL eintragen und <b>„Audio über OBS steuern“</b> anhaken. Größe egal (z. B. 300×100), Quelle darf unsichtbar sein – aber <b>„Quelle herunterfahren, wenn nicht sichtbar“ ausgeschaltet lassen</b>. Damit du die Musik selbst hörst: Audiomixer → Erweiterte Audioeigenschaften → Audioüberwachung auf „Überwachen und ausgeben“.<br> => Create a new <b>browser source</b>, enter this URL and tick <b>“Control audio via OBS”</b>. The size does not matter (e.g. 300×100) and the source may be hidden – but <b>leave “Shutdown source when not visible” switched off</b>. To hear the music yourself: Audio Mixer → Advanced Audio Properties → set Audio Monitoring to “Monitor and Output”.<br>
+Im Modus „Windows-Medien“ bleibt diese Quelle stumm – dort nimmst du die Musik-App per <b>Anwendungsaudioaufnahme</b> auf. => In “Windows media” mode this source stays silent – there you capture the music app with an <b>Application Audio Capture</b>.
+>Kopieren</button> => >Copy</button>
+2. Overlay (Jetzt läuft) => 2. Overlay (now playing)
+Zweite Browserquelle, Größe z. B. <b>620 × 180</b>. Hier anpassen und URL kopieren: => Second browser source, size e.g. <b>620 × 180</b>. Customise it here and copy the URL:
+<label>Farbe  => <label>Colour 
+ bei Pause ausblenden =>  hide when paused
+ nächsten Titel zeigen =>  show next track
+ „Wunsch von …“ zeigen =>  show “Requested by …”
+ rechtsbündig =>  right-aligned
+<label>Größe  => <label>Size 
+<label>Hintergrund  => <label>Background 
+>Vorschau</button> => >Preview</button>
+3. Steuerung als OBS-Dock => 3. Control page as an OBS dock
+OBS → Docks → Benutzerdefinierte Browser-Docks → Name „Musik“ und diese URL: => OBS → Docks → Custom Browser Docks → name “Music” and this URL:
+Alternativ als Textquelle: => Alternatively as a text source:
+ bzw. die Textdatei oben. =>  or the text file above.
+Plex Media Server mit Musikbibliothek. Am einfachsten über „Mit Plex anmelden“ – Token und Server-Adresse werden dann automatisch eingetragen. => Plex Media Server with a music library. The easiest way is “Sign in with Plex” – the token and server address are then filled in automatically.
+🔑 Mit Plex anmelden => 🔑 Sign in with Plex
+Token gespeichert ✔ => Token saved ✔
+<label>Server-Adresse< => <label>Server address<
+Musikbibliothek (Name, leer = erste Musikbibliothek) => Music library (name, empty = first music library)
+Token (optional manuell) => Token (optional, manual)
+Navidrome oder ein anderer Subsonic-kompatibler Server => Navidrome or another Subsonic-compatible server
+Windows-Medien (Spotify, Amazon Music, YouTube …) => Windows media (Spotify, Amazon Music, YouTube …)
+Zeigt im Overlay, was Windows gerade als laufende Wiedergabe meldet – egal aus welcher App. Play/Pause/Weiter steuern diese App. => Shows in the overlay what Windows currently reports as playing – no matter from which app. Play/pause/next control that app.
+Der Ton kommt hier nicht über die Player-Quelle: nimm die App in OBS per <b>Anwendungsaudioaufnahme</b> auf. => The sound does not come from the player source here: capture the app in OBS with an <b>Application Audio Capture</b>.
+Suche, Warteschlange und Songwünsche gibt es in diesem Modus nicht. => Search, queue and song requests are not available in this mode.
+Nur unter Windows verfügbar => Only available on Windows
+aktiviert (als Quelle auswählbar) => enabled (can be selected as a source)
+Welche App soll angezeigt werden? => Which app should be shown?
+Die Liste zeigt alle Apps, die gerade bei Windows als Medienwiedergabe angemeldet sind. Fehlt eine App, kurz darin abspielen und ⟳ drücken. => The list shows all apps currently registered with Windows as media playback. If an app is missing, play something in it briefly and press ⟳.
+Jetzt als Quelle verwenden => Use as source now
+🎤 Songwünsche (Kanalpunkte über Streamer.bot) => 🎤 Song requests (channel points via Streamer.bot)
+Songwünsche annehmen => Accept song requests
+Max. offene Wünsche pro Zuschauer => Max. open requests per viewer
+Max. offene Wünsche gesamt => Max. open requests in total
+Max. Songlänge => Max. song length
+0 = unbegrenzt. Wünsche werden der Reihe nach hinter dem aktuellen Titel eingereiht (vor der restlichen Warteschlange). => 0 = unlimited. Requests are queued in order after the current track (ahead of the rest of the queue).
+Sperrliste – ein Begriff pro Zeile (Titel, Künstler oder Album enthält …) => Blocklist – one term per line (track, artist or album contains …)
+Schlüssel (optional – nötig, wenn die Steuerung im Heimnetz erreichbar ist) => Key (optional – needed if the control page is reachable in the home network)
+>Erzeugen< => >Generate<
+Einrichtung in Streamer.bot => Setup in Streamer.bot
+Twitch → Kanalpunkte: Belohnung „Songwunsch“ <b>in Streamer.bot anlegen</b> (Platforms → Twitch → Channel Point Rewards), mit <b>„Benutzer muss Text eingeben“</b>. => Twitch → channel points: <b>create the reward</b> “Song request” <b>in Streamer.bot</b> (Platforms → Twitch → Channel Point Rewards), with <b>“User Input Required”</b>.
+Neue Action anlegen, Trigger: => Create a new action, trigger:
+ → deine Belohnung. =>  → your reward.
+ mit dieser URL, Variablenname =>  with this URL, variable name
+Optional Rückerstattung: => Optional refund:
+ – wenn <code>songResult</code> mit <code>FEHLER</code> beginnt → =>  – if <code>songResult</code> starts with <code>ERROR</code> →
+(Punkte zurück), sonst => (points back), otherwise
+Zuschauer schreiben z. B. => Viewers write e.g.
+ oder nur <code> =>  or just <code>
+Gesucht wird in der aktiven Quelle (oben ausgewählt). => The search uses the active source (selected above).
+placeholder="Titel - Interpret" => placeholder="Title - Artist"
+Wunsch testen => Test request
+# --- OBS-Ton
+🎚 OBS-Ton automatisch umschalten => 🎚 Switch OBS sound automatically
+Beim Wechsel der Quelle schaltet das Programm in OBS automatisch um: => When you change the source, the program switches automatically in OBS:
+<b>Musikserver aktiv</b> → Player-Quelle hörbar, App-Aufnahmen stumm · <b>Windows-Medien aktiv</b> → App-Aufnahmen hörbar, Player stumm. => <b>music server active</b> → player source audible, app captures muted · <b>Windows media active</b> → app captures audible, player muted.
+In OBS: <b>Werkzeuge → WebSocket-Servereinstellungen</b> → „WebSocket-Server aktivieren“ anhaken. => In OBS: <b>Tools → WebSocket Server Settings</b> → tick “Enable WebSocket server”.
+Dort „Verbindungsinformationen anzeigen“ → Port und Passwort hier eintragen. => There, “Show Connect Info” → enter the port and password here.
+„Verbinden &amp; Quellen laden“ klicken und zuordnen: Player-Browserquelle (z. B. „Musik“) → 🎵 Musikserver, Quelle(n) vom Typ Anwendungsaudioaufnahme (z. B. „Musik_App“) → 🪟 Windows-Medien. Der Name der Quelle ist egal. => Click “Connect &amp; load sources” and assign: player browser source (e.g. “Music”) → 🎵 Music server, source(s) of the type Application Audio Capture (e.g. “Music_App”) → 🪟 Windows media. The name of the source does not matter.
+ automatisch umschalten</label> =>  switch automatically</label>
+ Audioüberwachung mit umschalten =>  switch audio monitoring as well
+Aktive Quelle: „Überwachen und ausgeben“ (du hörst sie), inaktive: „Überwachung aus“. => Active source: “Monitor and Output” (you hear it), inactive: “Monitor Off”.
+<label>Adresse <input => <label>Address <input
+Server-Passwort aus OBS => server password from OBS
+Verbinden &amp; Quellen laden</button> => Connect &amp; load sources</button>
+Jetzt anwenden => Apply now
+– nicht steuern => – do not control
+'🎵 Musikserver' => '🎵 Music server'
+'🪟 Windows-Medien' => '🪟 Windows media'
+⚠ gibt es in OBS nicht mehr – wird beim Speichern entfernt => ⚠ no longer exists in OBS – will be removed when saving
+Noch keine Quellen geladen. => No sources loaded yet.
+Verbinde … => Connecting …
+ Quellen geladen =>  sources loaded
+Verbinden & Quellen laden => Connect & load sources
+Automatisch (was Windows als aktuell meldet => Automatic (what Windows reports as current
+ (läuft gerade nicht) =>  (not running at the moment)
+– keine Medien-App aktiv – => – no media app active –
+App ausgewählt => App selected
+Automatische Auswahl => Automatic selection
+Pop-up blockiert – => Pop-up blocked –
+>hier anmelden< => >sign in here<
+Warte auf Anmeldung bei Plex … => Waiting for the Plex sign-in …
+Zeit abgelaufen – bitte erneut versuchen. => Timed out – please try again.
+# --- Player
+Der Browser blockiert automatisches Abspielen. => The browser blocks automatic playback.
+▶ Audio aktivieren => ▶ Enable audio
+In OBS (Browserquelle) passiert das nicht. => This does not happen in OBS (browser source).
+# --- Overlay
+>Jetzt läuft< => >Now playing<
+'🎤 Wunsch von ' => '🎤 Requested by '
+'Als Nächstes: ' => 'Up next: '

@@ -18,6 +18,7 @@ rand = "0.8"
 anyhow = "1"
 uuid = { version = "1", features = ["v4"] }
 md5 = "0.8"
+sys-locale = "0.3"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
 sha2 = "0.10"
 base64 = "0.22"

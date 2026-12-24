@@ -9,6 +9,8 @@ use tray_icon::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE};
 
 use crate::open_browser;
+use crate::sprache::{en, tr};
+use crate::trf;
 
 pub struct TrayState {
     /// (Schlüssel, Anzeigename, aktiviert)
@@ -27,10 +29,10 @@ pub struct Hooks {
 pub fn run(base: &str, hooks: Hooks) {
     let st = (hooks.state)();
     let menu = Menu::new();
-    let open = MenuItem::new("Steuerung öffnen", true, None);
-    let overlay = MenuItem::new("Overlay-Vorschau", true, None);
-    let player = MenuItem::new("Player im Browser öffnen", true, None);
-    let source_menu = Submenu::new("Quelle", true);
+    let open = MenuItem::new("", true, None);
+    let overlay = MenuItem::new("", true, None);
+    let player = MenuItem::new("", true, None);
+    let source_menu = Submenu::new("", true);
     let source_items: Vec<(String, CheckMenuItem)> = st
         .sources
         .iter()
@@ -39,10 +41,10 @@ pub fn run(base: &str, hooks: Hooks) {
     for (_, item) in &source_items {
         let _ = source_menu.append(item);
     }
-    let requests = CheckMenuItem::new("Songwünsche aktiv", true, st.requests, None);
-    let settings = MenuItem::new("Einstellungen …", true, None);
-    let folder = MenuItem::new("Ordner mit config.toml öffnen", true, None);
-    let quit = MenuItem::new("Beenden", true, None);
+    let requests = CheckMenuItem::new("", true, st.requests, None);
+    let settings = MenuItem::new("", true, None);
+    let folder = MenuItem::new("", true, None);
+    let quit = MenuItem::new("", true, None);
     let sep1 = PredefinedMenuItem::separator();
     let sep2 = PredefinedMenuItem::separator();
     let sep3 = PredefinedMenuItem::separator();
@@ -51,19 +53,39 @@ pub fn run(base: &str, hooks: Hooks) {
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip(format!("Jellyfin Overlay v{} – Klick öffnet die Steuerung", env!("CARGO_PKG_VERSION")))
         .with_icon(make_icon())
         .build();
-    let _tray = match tray {
+    let tray = match tray {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("Tray-Symbol konnte nicht erstellt werden: {e}");
+            eprintln!("{}", trf!("Tray-Symbol konnte nicht erstellt werden: {e}", "Could not create the tray icon: {e}"));
             // Ohne Tray trotzdem weiterlaufen (Beenden dann über den Task-Manager)
             loop {
                 std::thread::sleep(Duration::from_secs(3600));
             }
         }
     };
+
+    // Beschriftungen folgen der eingestellten Sprache (auch nach einem Wechsel in der Weboberfläche)
+    let beschriften = || {
+        open.set_text(tr("Steuerung öffnen", "Open control page"));
+        overlay.set_text(tr("Overlay-Vorschau", "Overlay preview"));
+        player.set_text(tr("Player im Browser öffnen", "Open player in browser"));
+        source_menu.set_text(tr("Quelle", "Source"));
+        requests.set_text(tr("Songwünsche aktiv", "Song requests active"));
+        settings.set_text(tr("Einstellungen …", "Settings …"));
+        folder.set_text(tr("Ordner mit config.toml öffnen", "Open folder with config.toml"));
+        quit.set_text(tr("Beenden", "Quit"));
+        for (k, item) in &source_items {
+            item.set_text(crate::config::source_name(k));
+        }
+        let _ = tray.set_tooltip(Some(trf!(
+            "Jellyfin Overlay v{} – Klick öffnet die Steuerung", "Jellyfin Overlay v{} – click to open the control page",
+            env!("CARGO_PKG_VERSION")
+        )));
+    };
+    beschriften();
+    let mut englisch = en();
 
     // Häkchen an den aktuellen Zustand anpassen (Änderungen können auch aus der Weboberfläche kommen)
     let sync = |st: &TrayState| {
@@ -119,6 +141,10 @@ pub fn run(base: &str, hooks: Hooks) {
         if last_sync.elapsed() > Duration::from_secs(1) {
             last_sync = Instant::now();
             sync(&(hooks.state)());
+            if en() != englisch {
+                englisch = en();
+                beschriften();
+            }
         }
 
         std::thread::sleep(Duration::from_millis(30));

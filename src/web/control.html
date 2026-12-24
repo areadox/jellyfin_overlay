@@ -464,6 +464,7 @@ function renderSettingsBody() {
       <div class="opts">
         <label>Max. Bitrate <input type="number" id="gBit" style="width:90px" min="64" max="3200" value="${g.max_bitrate_kbps || 320}"> kbit/s</label>
         <label>Port <input type="number" id="gPort" style="width:90px" value="${g.port || 8787}"></label>
+        <label>Sprache / Language <select id="gLang">${[['auto', 'Auto'], ['de', 'Deutsch'], ['en', 'English']].map(([v, n]) => `<option value="${v}" ${v === g.language ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label><input type="checkbox" id="gLan" ${g.bind === '0.0.0.0' ? 'checked' : ''}> im Heimnetz erreichbar (Handy-Steuerung)</label>
       </div>
       <label>Textdatei für OBS-Textquelle („Interpret – Titel“, leer = aus)<input type="text" id="gNp" value="${esc(g.nowplaying_file)}"></label>
@@ -509,7 +510,11 @@ function renderSettingsBody() {
     };
     m.querySelectorAll('#oOpts input').forEach(i => i.oninput = ov); ov();
     $('#oOpen').onclick = () => window.open($('#oUrl').value, '_blank', 'width=660,height=220');
-    $('#gSave').onclick = e => saveSection({ general: { port: +val('gPort'), bind: chk('gLan') ? '0.0.0.0' : '127.0.0.1', max_bitrate_kbps: +val('gBit'), nowplaying_file: val('gNp') } }, e.target);
+    $('#gSave').onclick = async e => {
+      const neueSprache = val('gLang') !== cfg.general.language;
+      await saveSection({ general: { language: val('gLang'), port: +val('gPort'), bind: chk('gLan') ? '0.0.0.0' : '127.0.0.1', max_bitrate_kbps: +val('gBit'), nowplaying_file: val('gNp') } }, e.target);
+      if (neueSprache) location.reload();
+    };
   } else if (k === 'jellyfin' || k === 'emby') {
     m.innerHTML = mbForm(k, k === 'emby' ? 'Emby' : 'Jellyfin');
     $('#fSave').onclick = e => saveSection({ [k]: { enabled: chk('fEn'), url: val('fUrl'), username: val('fUser'), password: val('fPw'), api_key: val('fKey') } }, e.target);

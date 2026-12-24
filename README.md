@@ -13,6 +13,8 @@ Ein einzelnes Programm (Rust, keine Installation nötig) startet im Tray und ste
 | `http://127.0.0.1:8787/player` | spielt die Musik ab | Browserquelle mit „Audio über OBS steuern“ |
 | `http://127.0.0.1:8787/overlay` | Now-Playing-Anzeige mit Cover, Titel, Fortschritt, „Wunsch von …“ | Browserquelle (z. B. 620 × 180) |
 
+Programm, Steuerung, Overlay und Chat-Antworten gibt es auf Deutsch und Englisch. Voreingestellt richten sie sich nach der Systemsprache; umstellen geht unter **Einstellungen → Allgemein & OBS → Sprache / Language**.
+
 ## Quellen
 
 | Quelle | Bibliothek & Warteschlange | Songwünsche | Anmeldung |
@@ -88,9 +90,9 @@ Zuschauer lösen eine Kanalpunkte-Belohnung ein und schreiben z. B. `Africa - To
    http://127.0.0.1:8787/sb/request?q=%rawInputUrlEncoded%&user=%user%
    ```
 4. Sub-Action *Twitch → Chat → Send Message*: `%songResult%`
-5. Optional Rückerstattung: *Core → Logic → If/Else*. Beginnt `songResult` mit `FEHLER`, folgt *Reward Redemption Cancel* (Punkte zurück), sonst *Fulfill*.
+5. Optional Rückerstattung: *Core → Logic → If/Else*. Beginnt `songResult` mit `FEHLER` (bei englischer Einstellung `ERROR`), folgt *Reward Redemption Cancel* (Punkte zurück), sonst *Fulfill*.
 
-Die Antwort ist immer Klartext für den Chat, z. B. „„Africa“ von Toto ist auf Platz 2 der Warteschlange 🎵“. Fehler beginnen mit `FEHLER:` (nichts gefunden, schon in der Warteschlange, zu lang, gesperrt, Limit erreicht, Wünsche aus …).
+Die Antwort ist immer Klartext für den Chat, z. B. „„Africa“ von Toto ist auf Platz 2 der Warteschlange 🎵“. Fehler beginnen mit `FEHLER:`, auf Englisch mit `ERROR:` (nichts gefunden, schon in der Warteschlange, zu lang, gesperrt, Limit erreicht, Wünsche aus …).
 
 Einstellungen im Reiter **🎤 Songwünsche**: an/aus (auch im Tray), max. offene Wünsche pro Zuschauer und insgesamt, max. Songlänge, Sperrliste und optional ein Schlüssel (`&token=…` in der URL). Den Schlüssel solltest du setzen, wenn die Steuerung im Heimnetz erreichbar ist. Mit „Wunsch testen“ kannst du die Suche direkt ausprobieren.
 
@@ -116,6 +118,7 @@ Einstellungen im Reiter **🎤 Songwünsche**: an/aus (auch im Tray), max. offen
 bind = "127.0.0.1"          # "0.0.0.0" = Steuerung auch vom Handy im Heimnetz
 port = 8787
 active_source = "jellyfin"  # jellyfin | emby | plex | subsonic | system
+language = "auto"           # auto | de | en
 volume = 0.5
 max_bitrate_kbps = 320
 nowplaying_file = "nowplaying.txt"
