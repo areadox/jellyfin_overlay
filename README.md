@@ -174,6 +174,10 @@ Fertige Dateien gibt es unter [Releases](https://github.com/areadox/jellyfin_ove
 
 Auf Twitch dürfen nur Titel laufen, für die du die Rechte hast (eigene Musik, lizenzfreie/streamfreundliche Musik). Andernfalls drohen stummgeschaltete VODs oder DMCA-Meldungen. Das gilt besonders für Songwünsche: Pflege die Sperrliste bzw. biete nur eine Bibliothek mit freigegebener Musik an.
 
+## Unterstützen
+
+Wenn dir das Programm hilft, freue ich mich über einen Kaffee: [ko-fi.com/areadox](https://ko-fi.com/areadox) – freiwillig und ohne Gegenleistung.
+
 ## Lizenz
 
 Copyright (C) 2026 areadox
