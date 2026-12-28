@@ -2,7 +2,7 @@
 
 [🇩🇪 Deutsch](README.md) · 🇬🇧 English
 
-Plays music from your **Jellyfin, Emby, Plex or Navidrome/Subsonic server** directly in your stream. It comes with a control page as an OBS dock, a **“now playing” display** as an overlay and **song requests via channel points** through Streamer.bot.
+Plays music from your **Jellyfin, Emby, Plex or Navidrome/Subsonic server** directly in your stream. It comes with a control page as an OBS dock, a **“now playing” display** as an overlay and **song requests** from chat and channel points, through Streamer.bot or [Simulat-Streamer](https://github.com/areadox/simulat-streamer).
 In **Windows media** mode the overlay also shows what is currently playing in Spotify, Amazon Music, YouTube & co.
 
 A single program (Rust, no installation needed) starts in the tray and provides a small local server with three pages:
@@ -79,6 +79,17 @@ If you rename an assigned source in OBS, it appears struck through with ⚠ in t
 
 When you switch to Windows media, the music server player pauses and remembers whether it was playing. When you switch back, it continues at the same position, but only if it was playing before.
 
+## Connecting to Simulat-Streamer (optional)
+
+If you use [Simulat-Streamer](https://github.com/areadox/simulat-streamer), you can connect the program to it directly. Without a server everything works as before.
+
+1. In the settings, open the tab **🔗 Simulat-Streamer**, enter the server address and the overlay password, tick **connect** and save. The address is shown in the server under **Services → My tools**.
+2. In the server, open **Settings** on the **Jellyfin Stream Music** card and choose what is allowed: song requests in chat (`!sr`), song requests with a channel point reward, the current song on request (`!song`). Everything is off at first.
+
+If a request made with channel points fails, the viewer can get the points back automatically. In actions you can also control play, pause, next, previous, volume and requests on/off, and react to a new song. Limits and blocklist still come from the tab **🎤 Song requests**.
+
+> If you still use a Streamer.bot action for song requests, turn it off. Otherwise every request is queued twice.
+
 ## Song requests via Streamer.bot (channel points)
 
 Viewers redeem a channel point reward and write e.g. `Africa - Toto` or just `Africa`. The program searches the active source, picks the best match and queues it: after the current track and after requests that are already open, but before the rest of the queue.
@@ -154,6 +165,11 @@ max_total = 0
 max_minutes = 8
 blocklist = []
 token = ""
+
+[server]                    # Simulat-Streamer, optional
+enabled = false
+url = ""                    # e.g. "ws://192.168.1.20:8080/u/name"
+password = ""               # overlay password of the server
 ```
 
 ## Building it yourself

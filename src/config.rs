@@ -93,6 +93,17 @@ impl Default for RequestConfig {
     }
 }
 
+/// Verbindung zum Simulat-Streamer (freiwillig)
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct ServerConfig {
+    pub enabled: bool,
+    /// z. B. ws://192.168.1.20:8080/u/name
+    pub url: String,
+    /// Overlay-Passwort des Servers
+    pub password: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Config {
@@ -127,6 +138,7 @@ pub struct Config {
     pub system: SystemConfig,
     pub requests: RequestConfig,
     pub obs: ObsConfig,
+    pub server: ServerConfig,
 }
 
 impl Default for Config {
@@ -151,6 +163,7 @@ impl Default for Config {
             system: SystemConfig::default(),
             requests: RequestConfig::default(),
             obs: ObsConfig::default(),
+            server: ServerConfig::default(),
         }
     }
 }

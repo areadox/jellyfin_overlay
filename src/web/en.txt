@@ -177,6 +177,17 @@ Pop-up blockiert – => Pop-up blocked –
 >hier anmelden< => >sign in here<
 Warte auf Anmeldung bei Plex … => Waiting for the Plex sign-in …
 Zeit abgelaufen – bitte erneut versuchen. => Timed out – please try again.
+# --- Simulat-Streamer
+'ausgeschaltet' => 'switched off'
+'✔ verbunden' : (s.message || 'Verbinde …') => '✔ connected' : (s.message || 'Connecting …')
+Freiwillig: Verbindet das Programm mit deinem <a => Optional: connects the program to your <a
+</a>-Server. Songwünsche kommen dann direkt aus Chat und Kanalpunkten, ohne Streamer.bot, und der laufende Titel steht für Chatbefehle, Actions und Overlays bereit. Ohne Server läuft alles wie bisher. => </a> server. Song requests then come straight from chat and channel points, without Streamer.bot, and the current track is available for chat commands, actions and overlays. Without a server everything works as before.
+> verbinden</label> => > connect</label>
+Adresse des Servers => Server address
+Overlay-Passwort => Overlay password
+'leer lassen, wenn der Server keines hat' => 'leave empty if the server has none'
+Die Adresse steht im Server im Tab „Dienste“ unter „Meine Tools“. Dort stellst du auch Chatbefehle und Kanalpunkte ein. Limits und Sperrliste gelten weiter aus dem Reiter „Songwünsche“. => You find the address on the server in the “Services” tab under “My tools”. Chat commands and channel points are set there too. Limits and blocklist still come from the “Song requests” tab.
+Mit dem Simulat-Streamer brauchst du das nicht, dort reicht der Reiter „Simulat-Streamer“. => With Simulat-Streamer you do not need this, the “Simulat-Streamer” tab is enough.
 # --- Player
 Der Browser blockiert automatisches Abspielen. => The browser blocks automatic playback.
 ▶ Audio aktivieren => ▶ Enable audio
