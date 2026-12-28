@@ -155,6 +155,12 @@ function connect() {
   es.addEventListener('state', e => { st = JSON.parse(e.data); recvAt = Date.now(); renderState(); });
   es.addEventListener('queue', e => { queue = JSON.parse(e.data); if (view === 'queue') renderQueue(); });
   es.addEventListener('sources', () => loadSources());
+  es.addEventListener('server', e => {
+    if (!cfg) return;
+    Object.assign(cfg.server, JSON.parse(e.data));
+    renderSettingsTabs();
+    if ($('#vStatus')) $('#vStatus').textContent = serverStand();
+  });
   es.addEventListener('toast', e => { try { toast(JSON.parse(e.data)); } catch (err) {} });
   es.onerror = () => { es.close(); setTimeout(connect, 2000); };
 }
@@ -404,7 +410,7 @@ async function openDetail(kind, id, name) {
 let cfg = null;
 const SETTINGS_TABS = [
   ['general', 'Allgemein & OBS'], ['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['plex', 'Plex'],
-  ['subsonic', 'Navidrome / Subsonic'], ['system', 'Windows-Medien'], ['requests', '🎤 Songwünsche'], ['obs', '🎚 OBS-Ton'],
+  ['subsonic', 'Navidrome / Subsonic'], ['system', 'Windows-Medien'], ['requests', '🎤 Songwünsche'], ['obs', '🎚 OBS-Ton'], ['server', '🔗 Simulat-Streamer'],
 ];
 async function renderSettings() {
   $('#main').innerHTML = '<div class="subtabs" id="sTabs"></div><div id="sBody"><div class="empty">Lade …</div></div>';
@@ -416,7 +422,7 @@ function renderSettingsTabs() {
   const box = $('#sTabs'); if (!box) return;
   box.innerHTML = SETTINGS_TABS.map(([k, n]) => {
     const s = sources.find(x => x.key === k);
-    const dot = s ? `<span class="dot ${s.enabled ? (s.connected ? 'ok' : (s.ready ? 'bad' : '')) : ''}"></span>` : '';
+    const dot = k === 'server' ? `<span class="dot ${cfg && cfg.server.enabled ? (cfg.server.connected ? 'ok' : 'bad') : ''}"></span>` : s ? `<span class="dot ${s.enabled ? (s.connected ? 'ok' : (s.ready ? 'bad' : '')) : ''}"></span>` : '';
     return `<button data-k="${k}" class="${k === settingsTab ? 'active' : ''}">${dot}${n}</button>`;
   }).join('');
   box.querySelectorAll('button').forEach(b => b.onclick = () => { settingsTab = b.dataset.k; renderSettingsTabs(); renderSettingsBody(); });
@@ -583,6 +589,7 @@ function renderSettingsBody() {
         <li>Sub-Action <i>Twitch → Chat → Send Message</i>: <code>%songResult%</code></li>
         <li>Optional Rückerstattung: <i>Core → Logic → If/Else</i> – wenn <code>songResult</code> mit <code>FEHLER</code> beginnt → <i>Twitch → Channel Reward → Reward Redemption Cancel</i> (Punkte zurück), sonst <i>… Fulfill</i>.</li>
       </ol>
+      <div class="hint" style="margin-top:6px">Mit dem Simulat-Streamer brauchst du das nicht, dort reicht der Reiter „Simulat-Streamer“.</div>
       <div class="hint" style="margin-top:6px">Zuschauer schreiben z. B. <code>Africa - Toto</code> oder nur <code>Africa</code>. Gesucht wird in der aktiven Quelle (oben ausgewählt).</div>
       <div class="opts" style="margin-top:10px"><label>Test: <input type="text" id="rTest" placeholder="Titel - Interpret" style="width:200px"></label><button id="rTry">Wunsch testen</button></div>
     </div>`;
@@ -600,7 +607,25 @@ function renderSettingsBody() {
     };
   }
   else if (k === 'obs') renderObs(m);
+  else if (k === 'server') renderServer(m);
   copyRows(m);
+}
+
+// ---------- Verbindung zum Simulat-Streamer
+const serverStand = () => { const s = cfg.server; return !s.enabled ? 'ausgeschaltet' : s.connected ? '✔ verbunden' : (s.message || 'Verbinde …'); };
+function renderServer(m) {
+  const s = cfg.server;
+  m.innerHTML = `<div class="card"><h4>🔗 Simulat-Streamer</h4>
+    <div class="hint" style="margin-bottom:8px">Freiwillig: Verbindet das Programm mit deinem <a href="https://github.com/areadox/simulat-streamer" target="_blank" style="color:var(--accent)">Simulat-Streamer</a>-Server. Songwünsche kommen dann direkt aus Chat und Kanalpunkten, ohne Streamer.bot, und der laufende Titel steht für Chatbefehle, Actions und Overlays bereit. Ohne Server läuft alles wie bisher.</div>
+    <div class="form">
+      <label class="switch"><input type="checkbox" id="vEn" ${s.enabled ? 'checked' : ''}> verbinden</label>
+      <div class="hint">Status: <span id="vStatus">${esc(serverStand())}</span></div>
+      <label>Adresse des Servers<input type="text" id="vUrl" placeholder="ws://192.168.1.20:8080/u/name" value="${esc(s.url)}"></label>
+      <label>Overlay-Passwort<input type="password" id="vPw" autocomplete="off" placeholder="${s.has_password ? '•••••• (gespeichert – leer lassen zum Behalten)' : 'leer lassen, wenn der Server keines hat'}"></label>
+      <div><button class="primary" id="vSave">Speichern</button></div>
+      <div class="hint">Die Adresse steht im Server im Tab „Dienste“ unter „Meine Tools“. Dort stellst du auch Chatbefehle und Kanalpunkte ein. Limits und Sperrliste gelten weiter aus dem Reiter „Songwünsche“.</div>
+    </div></div>`;
+  $('#vSave').onclick = e => saveSection({ server: { enabled: chk('vEn'), url: val('vUrl'), password: val('vPw') } }, e.target);
 }
 
 // ---------- OBS: Audioquellen automatisch stumm/hörbar schalten

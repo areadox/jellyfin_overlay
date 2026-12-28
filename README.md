@@ -2,7 +2,7 @@
 
 🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
 
-Spielt Musik von deinem **Jellyfin-, Emby-, Plex- oder Navidrome/Subsonic-Server** direkt in deinem Stream ab. Dazu gibt es eine Steuerung als OBS-Dock, eine **„Jetzt läuft“-Anzeige** als Overlay und **Songwünsche per Kanalpunkte** über Streamer.bot.
+Spielt Musik von deinem **Jellyfin-, Emby-, Plex- oder Navidrome/Subsonic-Server** direkt in deinem Stream ab. Dazu gibt es eine Steuerung als OBS-Dock, eine **„Jetzt läuft“-Anzeige** als Overlay und **Songwünsche** aus Chat und Kanalpunkten, über Streamer.bot oder den [Simulat-Streamer](https://github.com/areadox/simulat-streamer).
 Im Modus **Windows-Medien** zeigt das Overlay außerdem an, was gerade in Spotify, Amazon Music, YouTube & Co. läuft.
 
 Ein einzelnes Programm (Rust, keine Installation nötig) startet im Tray und stellt einen kleinen lokalen Server mit drei Seiten bereit:
@@ -79,6 +79,17 @@ Benennst du eine zugeordnete Quelle in OBS um, erscheint sie im Reiter 🎚 OBS-
 
 Beim Wechsel auf Windows-Medien hält der Musikserver-Player an und merkt sich, ob er lief. Beim Zurückwechseln spielt er an derselben Stelle weiter, aber nur, wenn er vorher lief.
 
+## Mit dem Simulat-Streamer verbinden (freiwillig)
+
+Nutzt du den [Simulat-Streamer](https://github.com/areadox/simulat-streamer), verbindest du das Programm direkt damit. Ohne Server läuft alles wie bisher.
+
+1. In den Einstellungen den Reiter **🔗 Simulat-Streamer** öffnen, Adresse des Servers und Overlay-Passwort eintragen, **verbinden** anhaken und speichern. Die Adresse steht im Server unter **Dienste → Meine Tools**.
+2. Im Server auf der Karte **Jellyfin Stream Music** unter **Einstellungen** festlegen, was erlaubt ist: Songwünsche im Chat (`!sr`), Songwünsche mit einer Kanalpunkte-Belohnung, das laufende Lied auf Nachfrage (`!song`). Anfangs ist alles aus.
+
+Klappt ein Wunsch mit Kanalpunkten nicht, bekommt der Zuschauer auf Wunsch seine Punkte zurück. In Actions kannst du außerdem Play, Pause, Weiter, Zurück, Lautstärke und Wünsche an/aus steuern und auf ein neues Lied reagieren. Limits und Sperrliste gelten weiter aus dem Reiter **🎤 Songwünsche**.
+
+> Nutzt du noch eine Streamer.bot-Action für Songwünsche, schalte sie aus. Sonst wird jeder Wunsch doppelt eingereiht.
+
 ## Songwünsche über Streamer.bot (Kanalpunkte)
 
 Zuschauer lösen eine Kanalpunkte-Belohnung ein und schreiben z. B. `Africa - Toto` oder nur `Africa`. Das Programm sucht in der aktiven Quelle, wählt den besten Treffer und reiht ihn ein: hinter den aktuellen Titel und hinter die bereits offenen Wünsche, aber vor die restliche Warteschlange.
@@ -154,6 +165,11 @@ max_total = 0
 max_minutes = 8
 blocklist = []
 token = ""
+
+[server]                    # Simulat-Streamer, freiwillig
+enabled = false
+url = ""                    # z. B. "ws://192.168.1.20:8080/u/name"
+password = ""               # Overlay-Passwort des Servers
 ```
 
 ## Selbst bauen

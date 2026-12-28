@@ -9,6 +9,7 @@ mod config;
 mod obs;
 mod player;
 mod requests;
+mod server;
 mod sources;
 mod sprache;
 mod system_media;
@@ -69,6 +70,10 @@ pub struct App {
     quick: Mutex<Quick>,
     /// Lief der Musikserver-Player, bevor auf Windows-Medien gewechselt wurde?
     resume_server: Mutex<bool>,
+    /// Verbindung zum Simulat-Streamer
+    server_status: Mutex<server::ServerStatus>,
+    /// Einstellungen dafür geändert: neu verbinden
+    server_changed: tokio::sync::Notify,
 }
 
 #[derive(Clone)]
@@ -201,7 +206,6 @@ impl App {
         });
     }
 
-    #[cfg_attr(not(windows), allow(dead_code))]
     async fn set_requests(&self, on: bool) {
         {
             let mut c = self.cfg.write().await;
@@ -371,6 +375,8 @@ fn main() {
         last_np: Mutex::new("\u{0}".into()),
         sys,
         resume_server: Mutex::new(false),
+        server_status: Mutex::default(),
+        server_changed: tokio::sync::Notify::new(),
     });
     let _ = app_cell.set(app.clone());
 
@@ -420,6 +426,8 @@ fn main() {
     } else {
         open_browser(&format!("{base}/#settings"));
     }
+
+    rt.spawn(server::run(app.clone()));
 
     // OBS-Stummschaltung einmal beim Start abgleichen (OBS läuft evtl. noch nicht – dann still ignorieren)
     {
@@ -512,6 +520,7 @@ async fn events(State(app): State<Shared>) -> Sse<impl Stream<Item = Result<Even
 /// Passwörter/Tokens werden nicht ausgeliefert, nur ob sie gesetzt sind.
 async fn get_config(State(app): State<Shared>) -> Json<Value> {
     let c = app.cfg.read().await.clone();
+    let server = app.server_status.lock().unwrap().clone();
     let mb = |m: &config::MbConfig| {
         json!({ "enabled": m.enabled, "url": m.url, "username": m.username, "has_password": !m.password.is_empty(), "api_key": m.api_key })
     };
@@ -526,6 +535,7 @@ async fn get_config(State(app): State<Shared>) -> Json<Value> {
         "system": { "enabled": c.system.enabled, "app_filter": c.system.app_filter, "available": SystemMedia::available() },
         "requests": c.requests,
         "obs": { "enabled": c.obs.enabled, "host": c.obs.host, "port": c.obs.port, "has_password": !c.obs.password.is_empty(), "server_sources": c.obs.server_sources, "app_sources": c.obs.app_sources, "switch_monitoring": c.obs.switch_monitoring },
+        "server": { "enabled": c.server.enabled, "url": c.server.url, "has_password": !c.server.password.is_empty(), "connected": server.connected, "message": server.message },
         "config_path": config::config_path().display().to_string(),
     }))
 }
@@ -549,6 +559,7 @@ struct ConfigIn {
     system: Option<config::SystemConfig>,
     requests: Option<config::RequestConfig>,
     obs: Option<config::ObsConfig>,
+    server: Option<config::ServerConfig>,
 }
 
 fn keep_secret(new: &mut String, old: &str) {
@@ -560,6 +571,11 @@ fn keep_secret(new: &mut String, old: &str) {
 async fn save_config(State(app): State<Shared>, Json(input): Json<ConfigIn>) -> Json<Value> {
     let mut restart = false;
     let mut test: Option<&'static str> = None;
+    if let Some(s) = input.server.as_ref().filter(|s| s.enabled) {
+        if let Err(e) = server::normalize_url(&s.url) {
+            return Json(json!({ "ok": false, "message": e }));
+        }
+    }
     {
         let mut c = app.cfg.write().await;
         if let Some(g) = input.general {
@@ -608,6 +624,12 @@ async fn save_config(State(app): State<Shared>, Json(input): Json<ConfigIn>) -> 
         if let Some(mut o) = input.obs {
             keep_secret(&mut o.password, &c.obs.password);
             c.obs = o;
+        }
+        if let Some(mut s) = input.server {
+            keep_secret(&mut s.password, &c.server.password);
+            s.url = s.url.trim().to_string();
+            c.server = s;
+            app.server_changed.notify_one();
         }
         if let Some(mut r) = input.requests {
             r.blocklist = r.blocklist.into_iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect();
@@ -930,7 +952,11 @@ struct CmdIn {
     value: Option<f64>,
 }
 
-async fn command(State(app): State<Shared>, Json(c): Json<CmdIn>) -> Response {
+async fn command(State(app): State<Shared>, Json(c): Json<CmdIn>) -> Json<Value> {
+    Json(run_command(&app, c).await)
+}
+
+async fn run_command(app: &App, c: CmdIn) -> Value {
     let v = c.value.unwrap_or(0.0);
 
     // Windows-Medien: Befehle an die jeweilige App weiterreichen
@@ -946,10 +972,10 @@ async fn command(State(app): State<Shared>, Json(c): Json<CmdIn>) -> Response {
         };
         if let Some(cmd) = cmd {
             app.sys.send(cmd);
-            return Json(json!({ "ok": true })).into_response();
+            return json!({ "ok": true });
         }
         if c.action != "volume" {
-            return Json(json!({ "ok": false, "message": tr("Im Modus „Windows-Medien“ nicht verfügbar", "Not available in “Windows media” mode") })).into_response();
+            return json!({ "ok": false, "message": tr("Im Modus „Windows-Medien“ nicht verfügbar", "Not available in “Windows media” mode") });
         }
     }
 
@@ -1044,7 +1070,7 @@ async fn command(State(app): State<Shared>, Json(c): Json<CmdIn>) -> Response {
         cfg.save();
     }
     app.broadcast(queue_changed);
-    Json(json!({ "ok": true })).into_response()
+    json!({ "ok": true })
 }
 
 #[derive(Deserialize)]
@@ -1100,7 +1126,7 @@ async fn player_event(State(app): State<Shared>, Json(e): Json<PlayerEvt>) -> Re
     StatusCode::NO_CONTENT.into_response()
 }
 
-// ---------------------------------------------------------------- Songwünsche (Streamer.bot)
+// ---------------------------------------------------------------- Songwünsche (Streamer.bot und Simulat-Streamer)
 
 #[derive(Deserialize)]
 struct SbRequest {
@@ -1119,26 +1145,32 @@ fn text(s: impl Into<String>) -> Response {
 /// GET /sb/request?q=%rawInputUrlEncoded%&user=%user%
 /// Antwortet immer mit Klartext für den Chat; Fehler beginnen mit „FEHLER:“ (für Rückerstattung in Streamer.bot).
 async fn sb_request(State(app): State<Shared>, Query(r): Query<SbRequest>) -> Response {
-    let rc = app.cfg.read().await.requests.clone();
-    if !rc.token.is_empty() && r.token != rc.token {
+    let token = app.cfg.read().await.requests.token.clone();
+    if !token.is_empty() && r.token != token {
         return text(tr("FEHLER: Falscher Schlüssel.", "ERROR: Wrong key."));
     }
-    if !rc.enabled {
-        return text(tr("FEHLER: Songwünsche sind gerade ausgeschaltet.", "ERROR: Song requests are switched off at the moment."));
+    match song_request(&app, &r.q, &r.user).await {
+        Ok(msg) => text(msg),
+        Err(e) => text(trf!("FEHLER: {e}", "ERROR: {e}")),
     }
-    let query = r.q.trim().trim_matches('"').trim();
-    let user = r.user.trim().trim_start_matches('@');
+}
+
+/// Songwunsch suchen, prüfen und einreihen. Beide Ergebnisse sind fertige Sätze für den Chat.
+async fn song_request(app: &App, q: &str, user: &str) -> Result<String, String> {
+    let rc = app.cfg.read().await.requests.clone();
+    if !rc.enabled {
+        return Err(tr("Songwünsche sind gerade ausgeschaltet.", "Song requests are switched off at the moment.").into());
+    }
+    let query = q.trim().trim_matches('"').trim();
+    let user = user.trim().trim_start_matches('@');
     if query.is_empty() {
-        return text(tr("FEHLER: Bitte Titel (und Interpret) angeben, z. B. „Africa - Toto“.", "ERROR: Please give a title (and artist), e.g. “Africa - Toto”."));
+        return Err(tr("Bitte Titel (und Interpret) angeben, z. B. „Africa - Toto“.", "Please give a title (and artist), e.g. “Africa - Toto”.").into());
     }
     if app.is_system() {
-        return text(tr("FEHLER: Songwünsche gehen gerade nicht (Musik läuft über eine externe App).", "ERROR: Song requests are not possible right now (the music comes from an external app)."));
+        return Err(tr("Songwünsche gehen gerade nicht (Musik läuft über eine externe App).", "Song requests are not possible right now (the music comes from an external app).").into());
     }
     let key = app.active();
-    let b = match app.backend(&key).await {
-        Ok(b) => b,
-        Err(e) => return text(trf!("FEHLER: Musikserver nicht erreichbar ({e}).", "ERROR: Music server not reachable ({e}).")),
-    };
+    let b = app.backend(&key).await.map_err(|e| trf!("Musikserver nicht erreichbar ({e}).", "Music server not reachable ({e})."))?;
     // Mehrere Suchvarianten, Treffer zusammenführen
     let mut candidates: Vec<Track> = vec![];
     for v in requests::search_variants(query) {
@@ -1152,25 +1184,17 @@ async fn sb_request(State(app): State<Shared>, Query(r): Query<SbRequest>) -> Re
             }
             Err(e) => {
                 app.forget(&key).await;
-                return text(trf!("FEHLER: Suche fehlgeschlagen ({e}).", "ERROR: Search failed ({e})."));
+                return Err(trf!("Suche fehlgeschlagen ({e}).", "Search failed ({e})."));
             }
         }
         if candidates.len() >= 60 {
             break;
         }
     }
-    let track = match requests::pick(&rc, query, candidates) {
-        Ok(t) => t,
-        Err(e) => return text(trf!("FEHLER: {e}", "ERROR: {e}")),
-    };
-    let res = app.with_player(|p| requests::enqueue(&rc, p, track, user));
-    match res {
-        Ok(msg) => {
-            app.broadcast(true);
-            text(msg)
-        }
-        Err(e) => text(trf!("FEHLER: {e}", "ERROR: {e}")),
-    }
+    let track = requests::pick(&rc, query, candidates)?;
+    let msg = app.with_player(|p| requests::enqueue(&rc, p, track, user))?;
+    app.broadcast(true);
+    Ok(msg)
 }
 
 // ---------------------------------------------------------------- Audio- & Bild-Proxy
