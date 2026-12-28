@@ -83,7 +83,7 @@ When you switch to Windows media, the music server player pauses and remembers w
 
 If you use [Simulat-Streamer](https://github.com/areadox/simulat-streamer), you can connect the program to it directly. Without a server everything works as before.
 
-1. In the settings, open the tab **🔗 Simulat-Streamer**, enter the server address and the overlay password, tick **connect** and save. The address is shown in the server under **Services → My tools**.
+1. In the settings, open the tab **🔗 Simulat-Streamer**, enter the server address and the overlay password, tick **connect** and save. The address is shown in the server under **Services → My tools**. After that you can also change the program's settings on the server, under **Services → Jellyfin Stream Music** (0.0.8 and later). Passwords, tokens and the addresses of your music servers stay in the program.
 2. In the server, open **Settings** on the **Jellyfin Stream Music** card and choose what is allowed: song requests in chat (`!sr`), song requests with a channel point reward, the current song on request (`!song`). Everything is off at first.
 
 If a request made with channel points fails, the viewer can get the points back automatically. In actions you can also control play, pause, next, previous, volume and requests on/off, and react to a new song. Limits and blocklist still come from the tab **🎤 Song requests**.

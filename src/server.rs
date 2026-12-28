@@ -4,10 +4,11 @@
 //! - meldet sich als Tool an (`ToolAnmelden`, Karte im Tab „Dienste“),
 //! - schickt den laufenden Titel mit Cover (`MusikStand`),
 //! - nimmt Songwünsche und Steuerbefehle an (`General.Custom` mit `{"musik": …}`) und beantwortet
-//!   Wünsche mit `MusikAntwort`. Limits und Sperrliste gelten dabei wie bei `/sb/request`.
+//!   Wünsche mit `MusikAntwort`. Limits und Sperrliste gelten dabei wie bei `/sb/request`,
+//! - zeigt dort seine Einstellungen und nimmt Änderungen an (`ToolEinstellungen`, siehe `remote_settings`).
 
 use crate::sprache::tr;
-use crate::{run_command, song_request, trf, CmdIn, Shared};
+use crate::{change_settings, remote_settings, run_command, song_request, trf, CmdIn, Shared};
 use anyhow::{anyhow, bail, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use futures_util::{SinkExt, StreamExt};
@@ -149,6 +150,9 @@ async fn session(app: &Shared, cfg: &ServerConfig, connected: &mut bool) -> Resu
         json!({ "request": "ToolAnmelden", "id": "tool", "tool": "jellyfin_overlay", "name": "Jellyfin Stream Music", "version": env!("CARGO_PKG_VERSION") }),
     )
     .await?;
+    // Ältere Server antworten mit einem Fehler, das stört nicht
+    let mut settings = settings_message(app, None).await;
+    send(&mut ws, settings.clone()).await?;
     let mut reporter = Reporter::default();
     if let Some(m) = reporter.next(&app.state_json()) {
         send(&mut ws, m).await?;
@@ -177,6 +181,11 @@ async fn session(app: &Shared, cfg: &ServerConfig, connected: &mut bool) -> Resu
                         *connected = true;
                         set_status(app, true, tr("Verbunden", "Connected").into());
                     }
+                } else if v["event"]["source"] == "Tools" && v["event"]["type"] == "EinstellungenAendern" {
+                    if let (Some(nr), Some(values)) = (v["data"]["nr"].as_u64(), v["data"]["werte"].as_object()) {
+                        let error = change_settings(app, values).await.err();
+                        send(&mut ws, settings_message(app, Some((nr, error))).await).await?;
+                    }
                 } else if v["event"]["source"] == "General" && v["data"]["musik"].is_object() {
                     handle(app, v["data"]["musik"].clone(), &tx);
                 }
@@ -197,12 +206,30 @@ async fn session(app: &Shared, cfg: &ServerConfig, connected: &mut bool) -> Resu
                     if reporter.track != before {
                         load_cover(app, &reporter, &tx);
                     }
+                    let now = settings_message(app, None).await;
+                    if now != settings {
+                        settings = now.clone();
+                        send(&mut ws, now).await?;
+                    }
                 }
                 Ok(_) => {}
                 Err(_) => return Ok(()),
             }
         }
     }
+}
+
+/// Einstellungen für den Server, dazu Nummer und Fehler, wenn es die Antwort auf eine Änderung ist
+async fn settings_message(app: &Shared, reply: Option<(u64, Option<String>)>) -> Value {
+    let groups = remote_settings::describe(&*app.cfg.read().await);
+    let mut v = json!({ "request": "ToolEinstellungen", "id": "einstellungen", "aenderbar": true, "gruppen": groups });
+    if let Some((nr, error)) = reply {
+        v["antwort"] = json!(nr);
+        if let Some(e) = error {
+            v["fehler"] = json!(e);
+        }
+    }
+    v
 }
 
 /// Merkt sich, was der Server schon weiß. Der Player meldet jede Sekunde die Position; der Server
