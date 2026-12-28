@@ -1170,7 +1170,12 @@ async fn song_request(app: &App, q: &str, user: &str) -> Result<String, String> 
         return Err(tr("Songwünsche gehen gerade nicht (Musik läuft über eine externe App).", "Song requests are not possible right now (the music comes from an external app).").into());
     }
     let key = app.active();
-    let b = app.backend(&key).await.map_err(|e| trf!("Musikserver nicht erreichbar ({e}).", "Music server not reachable ({e})."))?;
+    // Die Antwort steht öffentlich im Chat. Einzelheiten (Adresse, Zugangsdaten in der URL) bleiben hier.
+    let failed = |e: String| {
+        eprintln!("{}: {e}", source_name(&key));
+        tr("Der Musikserver ist gerade nicht erreichbar.", "The music server is not reachable right now.").to_string()
+    };
+    let b = app.backend(&key).await.map_err(failed)?;
     // Mehrere Suchvarianten, Treffer zusammenführen
     let mut candidates: Vec<Track> = vec![];
     for v in requests::search_variants(query) {
@@ -1184,7 +1189,7 @@ async fn song_request(app: &App, q: &str, user: &str) -> Result<String, String> 
             }
             Err(e) => {
                 app.forget(&key).await;
-                return Err(trf!("Suche fehlgeschlagen ({e}).", "Search failed ({e})."));
+                return Err(failed(e.to_string()));
             }
         }
         if candidates.len() >= 60 {
