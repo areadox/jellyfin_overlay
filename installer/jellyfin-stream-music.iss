@@ -104,15 +104,16 @@ var
 // Liefert die Anzahl; Path ist der Pfad des ersten. Prozesse anderer Benutzer haben keinen lesbaren Pfad und zählen nicht.
 function RunningPrograms(const OnlyDir: String; Kill: Boolean; var Path: String): Integer;
 var
-  Rows, Row: Variant;
+  Locator, Service, Rows, Row: Variant;
   I: Integer;
   Exe: String;
 begin
   Result := 0;
   Path := '';
   try
-    Rows := CreateOleObject('WbemScripting.SWbemLocator').ConnectServer('.', 'root\cimv2').ExecQuery(
-      'SELECT * FROM Win32_Process WHERE Name LIKE ''jellyfin[_]overlay%.exe''');
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\cimv2');
+    Rows := Service.ExecQuery('SELECT * FROM Win32_Process WHERE Name LIKE ''jellyfin[_]overlay%.exe''');
     for I := 0 to Rows.Count - 1 do
     begin
       Row := Rows.ItemIndex(I);
