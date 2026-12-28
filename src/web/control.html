@@ -72,8 +72,9 @@
   .urlrow { min-width: 0; max-width: 100%; }
   select, textarea { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 7px 9px; font: inherit; }
   textarea { width: 100%; min-height: 80px; resize: vertical; }
-  .srcbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
-  .srcbar select { flex: 1; padding: 4px 8px; font-size: 13px; }
+  .srcbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+  .srcbar .ver { font-size: 11px; white-space: nowrap; }
+  .srcbar select { flex: 1 1 110px; padding: 4px 8px; font-size: 13px; }
   .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
   .pill.on { border-color: #3ecf8e; color: #3ecf8e; } .pill.off { color: var(--muted); }
   .req { color: #ffc861; }
@@ -93,7 +94,7 @@
 </head>
 <body>
 <header>
-  <div class="srcbar"><span>Quelle</span><select id="srcSel"></select><span class="pill" id="reqPill" title="Songwünsche über Streamer.bot">Wünsche</span></div>
+  <div class="srcbar"><span>Quelle</span><select id="srcSel"></select><span class="pill" id="reqPill" title="Songwünsche über Streamer.bot">Wünsche</span><span class="ver" id="ver" title="Version des Programms"></span></div>
   <div class="np">
     <div class="cv" id="npCover">♪</div>
     <div class="t"><b id="npTitle">Nichts läuft</b><span id="npArtist">Wähle Musik aus deiner Bibliothek</span></div>
@@ -180,6 +181,9 @@ $('#reqPill').onclick = () => { settingsTab = 'requests'; setView('settings'); }
 
 // ---------- Kopfbereich
 function renderState() {
+  // Nach einem Update des Programms zeigt ein offenes Dock noch die alte Seite
+  if ($('#ver').textContent && $('#ver').textContent !== 'v' + st.version) return location.reload();
+  $('#ver').textContent = 'v' + st.version;
   const c = st.current, sys = isSystem();
   $('#npTitle').textContent = c ? c.title : 'Nichts läuft';
   $('#npArtist').textContent = c ? ([c.artist, c.album].filter(Boolean).join(' · ') + (c.requested_by ? ` · 🎤 Wunsch von ${c.requested_by}` : '') + (sys && st.app ? ` · über ${st.app}` : ''))
@@ -476,6 +480,7 @@ function renderSettingsBody() {
       <label>Textdatei für OBS-Textquelle („Interpret – Titel“, leer = aus)<input type="text" id="gNp" value="${esc(g.nowplaying_file)}"></label>
       <div><button class="primary" id="gSave">Speichern</button></div>
       <div class="hint">Gespeichert in: ${esc(cfg.config_path)}</div>
+      <div class="hint">Version ${esc(st ? st.version : '')}</div>
     </div></div>
     <div class="card"><h4>1. Audio in OBS</h4>
       <div class="hint">Neue <b>Browserquelle</b> anlegen, diese URL eintragen und <b>„Audio über OBS steuern“</b> anhaken. Größe egal (z. B. 300×100), Quelle darf unsichtbar sein – aber <b>„Quelle herunterfahren, wenn nicht sichtbar“ ausgeschaltet lassen</b>. Damit du die Musik selbst hörst: Audiomixer → Erweiterte Audioeigenschaften → Audioüberwachung auf „Überwachen und ausgeben“.<br>

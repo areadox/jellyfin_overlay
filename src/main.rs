@@ -230,6 +230,7 @@ impl App {
         let p = self.player.lock().unwrap();
         let mut v = json!({
             "mode": if q.active == "system" { "system" } else { "library" },
+            "version": env!("CARGO_PKG_VERSION"),
             "source": q.active,
             "source_name": source_name(&q.active),
             "connected": st.connected,
