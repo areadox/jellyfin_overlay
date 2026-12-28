@@ -83,7 +83,7 @@ Beim Wechsel auf Windows-Medien hält der Musikserver-Player an und merkt sich, 
 
 Nutzt du den [Simulat-Streamer](https://github.com/areadox/simulat-streamer), verbindest du das Programm direkt damit. Ohne Server läuft alles wie bisher.
 
-1. In den Einstellungen den Reiter **🔗 Simulat-Streamer** öffnen, Adresse des Servers und Overlay-Passwort eintragen, **verbinden** anhaken und speichern. Die Adresse steht im Server unter **Dienste → Meine Tools**.
+1. In den Einstellungen den Reiter **🔗 Simulat-Streamer** öffnen, Adresse des Servers und Overlay-Passwort eintragen, **verbinden** anhaken und speichern. Die Adresse steht im Server unter **Dienste → Meine Tools**. Die Einstellungen des Programms kannst du danach auch im Server ändern, unter **Dienste → Jellyfin Stream Music** (ab 0.0.8). Passwörter, Tokens und die Adressen deiner Musikserver bleiben im Programm.
 2. Im Server auf der Karte **Jellyfin Stream Music** unter **Einstellungen** festlegen, was erlaubt ist: Songwünsche im Chat (`!sr`), Songwünsche mit einer Kanalpunkte-Belohnung, das laufende Lied auf Nachfrage (`!song`). Anfangs ist alles aus.
 
 Klappt ein Wunsch mit Kanalpunkten nicht, bekommt der Zuschauer auf Wunsch seine Punkte zurück. In Actions kannst du außerdem Play, Pause, Weiter, Zurück, Lautstärke und Wünsche an/aus steuern und auf ein neues Lied reagieren. Limits und Sperrliste gelten weiter aus dem Reiter **🎤 Songwünsche**.

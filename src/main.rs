@@ -8,6 +8,7 @@
 mod config;
 mod obs;
 mod player;
+mod remote_settings;
 mod requests;
 mod server;
 mod sources;
@@ -568,6 +569,56 @@ fn keep_secret(new: &mut String, old: &str) {
     }
 }
 
+/// Aktive Quelle deaktiviert? → auf eine andere aktivierte umschalten
+fn leave_disabled_source(c: &mut Config) {
+    if !c.source_enabled(&c.active_source) {
+        if let Some((k, _)) = SOURCES.iter().find(|(k, _)| c.source_enabled(k)) {
+            c.active_source = k.to_string();
+        }
+    }
+}
+
+async fn after_save(app: &App) {
+    app.refresh_quick().await;
+    app.sys.active.store(app.is_system(), Ordering::Relaxed);
+    *app.last_np.lock().unwrap() = "\u{0}".into();
+}
+
+/// Auf dem Simulat-Streamer geänderte Einstellungen übernehmen (siehe `remote_settings`)
+async fn change_settings(app: &Shared, values: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let (old, new) = {
+        let mut c = app.cfg.write().await;
+        let old = c.clone();
+        remote_settings::apply(&mut c, values)?;
+        leave_disabled_source(&mut c);
+        lang::setzen(c.language);
+        let new = c.clone();
+        // den Wechsel der Quelle macht set_source, es hält auch den Player an und schaltet OBS um
+        c.active_source = old.active_source.clone();
+        c.save();
+        (old, new)
+    };
+    if new.active_source != old.active_source {
+        app.set_source(&new.active_source).await?;
+    }
+    after_save(app).await;
+    for (key, _) in SOURCES.iter().filter(|(k, _)| *k != "system") {
+        if old.source_enabled(key) != new.source_enabled(key) || *key == "plex" && old.plex.library != new.plex.library {
+            app.forget(key).await;
+            if new.source_enabled(key) {
+                let app = app.clone();
+                tokio::spawn(async move {
+                    let _ = app.reconnect(key).await;
+                    let _ = app.tx.send(("sources", "{}".into()));
+                });
+            }
+        }
+    }
+    app.broadcast(false);
+    let _ = app.tx.send(("sources", "{}".into()));
+    Ok(())
+}
+
 async fn save_config(State(app): State<Shared>, Json(input): Json<ConfigIn>) -> Json<Value> {
     let mut restart = false;
     let mut test: Option<&'static str> = None;
@@ -635,17 +686,10 @@ async fn save_config(State(app): State<Shared>, Json(input): Json<ConfigIn>) -> 
             r.blocklist = r.blocklist.into_iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect();
             c.requests = r;
         }
-        // Aktive Quelle deaktiviert? → auf eine andere aktivierte umschalten
-        if !c.source_enabled(&c.active_source) {
-            if let Some((k, _)) = SOURCES.iter().find(|(k, _)| c.source_enabled(k)) {
-                c.active_source = k.to_string();
-            }
-        }
+        leave_disabled_source(&mut c);
         c.save();
     }
-    app.refresh_quick().await;
-    app.sys.active.store(app.is_system(), Ordering::Relaxed);
-    *app.last_np.lock().unwrap() = "\u{0}".into();
+    after_save(&app).await;
 
     let mut ok = true;
     let mut msg = tr("Gespeichert ✔", "Saved ✔").to_string();
