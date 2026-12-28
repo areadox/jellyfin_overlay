@@ -5,6 +5,7 @@
 title="Songwünsche über Streamer.bot">Wünsche< => title="Song requests via Streamer.bot">Requests<
 Nichts läuft => Nothing playing
 Wähle Musik aus deiner Bibliothek => Pick some music from your library
+title="Version des Programms" => title="Program version"
 title="Zufallswiedergabe" => title="Shuffle"
 title="Zurück" => title="Previous"
 title="Weiter" => title="Next"

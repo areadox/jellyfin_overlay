@@ -5,7 +5,7 @@
 Spielt Musik von deinem **Jellyfin-, Emby-, Plex- oder Navidrome/Subsonic-Server** direkt in deinem Stream ab. Dazu gibt es eine Steuerung als OBS-Dock, eine **„Jetzt läuft“-Anzeige** als Overlay und **Songwünsche** aus Chat und Kanalpunkten, über Streamer.bot oder den [Simulat-Streamer](https://github.com/areadox/simulat-streamer).
 Im Modus **Windows-Medien** zeigt das Overlay außerdem an, was gerade in Spotify, Amazon Music, YouTube & Co. läuft.
 
-Ein einzelnes Programm (Rust, keine Installation nötig) startet im Tray und stellt einen kleinen lokalen Server mit drei Seiten bereit:
+Das Programm (Rust, mit Installer oder als einzelne Datei) startet im Tray und stellt einen kleinen lokalen Server mit drei Seiten bereit:
 
 | Seite | Zweck | In OBS als |
 |---|---|---|
@@ -44,9 +44,19 @@ Jede Quelle hat in den Einstellungen einen eigenen Reiter. Die aktive Quelle wä
 - schaltet beim Quellenwechsel den passenden Ton in OBS automatisch hörbar bzw. stumm
 - läuft unauffällig im Windows-Tray, ohne Konsolenfenster
 
+## Installation
+
+**`Jellyfin-Stream-Music-Setup.exe`** installiert das Programm ohne Admin-Rechte nach `%LOCALAPPDATA%\Programs\Jellyfin Stream Music`, mit Eintrag im Startmenü und auf Wunsch mit Desktop-Verknüpfung und Autostart. Deinstallieren geht über *Windows-Einstellungen → Apps*. Der Installer ist nicht signiert, deshalb kann Windows beim Start warnen: *Weitere Informationen → Trotzdem ausführen*.
+
+**Umstieg von der einzelnen Datei:** Lass das Programm beim Installieren einfach laufen. Der Installer findet es, beendet es und übernimmt die Einstellungen samt Anmeldungen (`config.toml`). Läuft es nicht, sucht er auf dem Desktop, in Downloads und in Dokumente; sonst wählst du die Datei selbst aus. Eine Autostart-Verknüpfung auf die alte Datei zeigt danach auf das installierte Programm. Die Adressen in OBS bleiben gleich, die alte Datei kannst du löschen. Nur wenn du `nowplaying.txt` als Textquelle nutzt, stelle sie auf den neuen Ordner um.
+
+**Update:** neuen Installer starten, die Einstellungen bleiben. Welche Version läuft, steht oben rechts in der Steuerung.
+
+**Ohne Installation:** `jellyfin_overlay-windows-x64.exe` in einen eigenen Ordner legen und starten.
+
 ## Einrichtung
 
-1. `jellyfin_overlay-windows-x64.exe` aus den [Releases](https://github.com/areadox/jellyfin_overlay/releases) in einen eigenen Ordner legen und starten. Beim ersten Start öffnen sich die Einstellungen.
+1. `Jellyfin-Stream-Music-Setup.exe` aus den [Releases](https://github.com/areadox/jellyfin_overlay/releases) starten und installieren (siehe [Installation](#installation)). Beim ersten Start öffnen sich die Einstellungen.
    Das Programm läuft ohne Konsolenfenster im **Tray** (violettes Notensymbol): Linksklick öffnet die Steuerung, Rechtsklick zeigt das Menü (Overlay-Vorschau, Player, **Quelle**, **Songwünsche aktiv**, Einstellungen, Ordner mit `config.toml`, **Beenden**). Ein zweiter Start öffnet einfach die Steuerung.
 2. In den Einstellungen den Reiter deines Servers öffnen, Zugangsdaten eintragen, **aktiviert** anhaken und **Speichern & verbinden** klicken.
 3. **Audio:** In OBS eine *Browserquelle* mit `http://127.0.0.1:8787/player` anlegen und **„Audio über OBS steuern“** anhaken.
@@ -179,12 +189,14 @@ cargo build --release
 cargo test
 ```
 
+Den Installer baut [Inno Setup](https://jrsoftware.org/isinfo.php) unter Windows: `iscc /DMyAppVersion=0.0.9 installer\jellyfin-stream-music.iss`
+
 Windows- und Linux-Builds erstellt der GitHub-Workflow bei jedem Push auf `main`. Ein Release entsteht bei `[release]` in der Commit-Nachricht oder manuell über „Run workflow“.
 
 ## Download
 
 Fertige Dateien gibt es unter [Releases](https://github.com/areadox/jellyfin_overlay/releases):
-`jellyfin_overlay-windows-x64.exe` (Windows) bzw. `jellyfin_overlay-linux-x64` (Linux).
+`Jellyfin-Stream-Music-Setup.exe` (Windows, Installer), `jellyfin_overlay-windows-x64.exe` (Windows, ohne Installation) bzw. `jellyfin_overlay-linux-x64` (Linux).
 
 ## Hinweis zur Musiklizenz
 
